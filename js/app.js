@@ -3,7 +3,11 @@ import * as R from './room.js';
 import { makeCode, cleanCode, hostTable, joinTable } from './net.js';
 import { $, el, fmt, toggle, toast, startCards, endCards } from './ui.js';
 import { renderPoker, resetPokerActions } from './ui-poker.js';
-import { renderBlackjack, resetBlackjackActions } from './ui-blackjack.js';
+
+// One renderer per game; `table` is the id of its markup in index.html.
+const SCREENS = {
+	poker: { table: 'poker-table', render: renderPoker, reset: resetPokerActions },
+};
 
 const TURN_MS = 30000;
 
@@ -270,15 +274,15 @@ function render(v) {
 	app.view = v;
 	if (v.game !== app.shownGame) {
 		app.shownGame = v.game;
-		resetPokerActions();
-		resetBlackjackActions();
-		$('poker-table').hidden = v.game !== 'poker';
-		$('bj-table').hidden = v.game !== 'blackjack';
-		document.title = (v.game === 'poker' ? "Hold'em" : 'Blackjack') + ' · Casino Night';
+		for (const [name, sc] of Object.entries(SCREENS)) {
+			sc.reset();
+			$(sc.table).hidden = name !== v.game;
+		}
+		const title = v.games.find((x) => x.name === v.game).title;
+		document.title = title + ' · Casino Night';
 	}
 	startCards();
-	if (v.game === 'poker') renderPoker(v, ctx());
-	else renderBlackjack(v, ctx());
+	SCREENS[v.game].render(v, ctx());
 	endCards();
 	renderGames(v);
 	renderControls(v);
@@ -290,6 +294,7 @@ function render(v) {
 function renderGames(v) {
 	const box = $('games');
 	box.replaceChildren();
+	box.hidden = v.games.length < 2;
 	for (const x of v.games) {
 		const b = el('button', 'tab' + (x.name === v.game ? ' on' : ''), x.title);
 		b.setAttribute('aria-pressed', String(x.name === v.game));
@@ -315,8 +320,7 @@ function renderControls(v) {
 			hostDo(() => G.deal(g));
 		});
 		box.append(deal);
-		const autoLabel = v.game === 'blackjack' ? 'Deal when everyone has bet' : 'Deal next hand automatically';
-		box.append(toggle(autoLabel, app.autoDeal, (on) => {
+		box.append(toggle('Deal next hand automatically', app.autoDeal, (on) => {
 			app.autoDeal = on;
 			publish();
 		}));
