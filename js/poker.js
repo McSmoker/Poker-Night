@@ -115,18 +115,25 @@ function handFields() {
 	return { inHand: false, hole: [], bet: 0, total: 0, folded: false, allIn: false, acted: false, best: null };
 }
 
+// opts.seats / opts.log: share them with a room (room.js) so chips carry between games.
 export function newGame(opts = {}) {
 	const maxSeats = opts.maxSeats ?? 8;
 	return {
 		sb: opts.sb ?? 10,
 		bb: opts.bb ?? 20,
 		startStack: opts.startStack ?? 1000,
-		seats: Array(maxSeats).fill(null),
+		seats: opts.seats ?? Array(maxSeats).fill(null),
 		button: -1,
 		handNo: 0,
 		hand: null,
-		log: [],
+		log: opts.log ?? [],
 	};
+}
+
+// Clears the last hand off the table (used when switching games).
+export function clearTable(g) {
+	g.hand = null;
+	for (const s of g.seats) if (s) Object.assign(s, handFields());
 }
 
 function say(g, text) {
@@ -516,3 +523,29 @@ export function viewFor(g, viewer) {
 		log: g.log.slice(-40),
 	};
 }
+
+// ---------- adapter used by room.js ----------
+
+export const pokerGame = {
+	name: 'poker',
+	title: "Texas Hold'em",
+	create: (room) => newGame({ seats: room.seats, log: room.log, startStack: room.startStack }),
+	live: handLive,
+	busy: (g, i) => handLive(g) && !!g.seats[i] && g.seats[i].inHand && !g.seats[i].folded,
+	enter: clearTable,
+	exit: clearTable,
+	leave: (g, i) => setConnected(g, i, false),
+	joined: (g, i) => Object.assign(g.seats[i], handFields()),
+	turnKey: (g) => (handLive(g) ? [g.handNo, g.hand.phase, g.hand.toAct, g.hand.currentBet].join(':') : null),
+	timeout(g) {
+		if (!handLive(g)) return;
+		const i = g.hand.toAct;
+		act(g, i, autoMoveFor(g, i).move);
+	},
+	canDeal,
+	deal: (g) => startHand(g),
+	autoDealReady: (g) => g.handNo > 0 && canDeal(g),
+	autoDealMs: 5000,
+	action: (g, i, msg) => act(g, i, String(msg.move), msg.amount),
+	viewFor,
+};

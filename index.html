@@ -3,32 +3,32 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-	<title>Poker Night</title>
+	<title>Casino Night</title>
 	<link rel="stylesheet" href="css/table.css">
 	<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 	<script type="module" src="js/app.js"></script>
 </head>
 <body>
 	<main id="lobby" class="lobby">
-		<h1>Poker Night</h1>
-		<p class="sub">No-limit Hold'em with friends. Play money, no sign-up.</p>
+		<h1>Casino Night</h1>
+		<p class="sub">Blackjack and Hold'em with friends. Play money, no sign-up.</p>
 		<label class="field">
 			<span>Your name</span>
 			<input id="name" maxlength="16" autocomplete="nickname" placeholder="e.g. Sam">
 		</label>
 		<div class="choices">
 			<section class="choice" id="join-box">
-				<h2>Join a table</h2>
+				<h2>Join a room</h2>
 				<label class="field">
-					<span>Table code</span>
+					<span>Room code</span>
 					<input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD">
 				</label>
 				<button id="join" class="primary">Join</button>
 			</section>
 			<section class="choice" id="host-box">
-				<h2>Host a table</h2>
-				<p class="hint">You deal. Keep your tab open: closing it ends the game.</p>
-				<button id="host">Host a table</button>
+				<h2>Host a room</h2>
+				<p class="hint">You deal and pick the game. Keep your tab open: closing it ends the night.</p>
+				<button id="host">Host a room</button>
 			</section>
 		</div>
 		<p id="lobby-msg" class="msg" role="status"></p>
@@ -36,24 +36,37 @@
 
 	<main id="game" class="game" hidden>
 		<header class="topbar">
-			<div class="room">Table <b id="room-code"></b> <button id="copy-link" class="small">Copy invite link</button></div>
-			<div class="blinds" id="blinds"></div>
+			<div class="room">Room <b id="room-code"></b> <button id="copy-link" class="small">Copy invite link</button></div>
+			<nav class="games" id="games" aria-label="Games"></nav>
+			<div class="info" id="info"></div>
 		</header>
-		<div class="table-wrap">
-			<div class="table" id="table">
+
+		<div class="table-wrap" id="poker-table" hidden>
+			<div class="table">
 				<div class="felt"></div>
 				<div class="center">
-					<div class="board" id="board"></div>
-					<div class="pot" id="pot"></div>
-					<div class="result" id="result"></div>
+					<div class="board" id="p-board"></div>
+					<div class="pot" id="p-pot"></div>
+					<div class="result" id="p-result"></div>
 				</div>
-				<div id="seats"></div>
+				<div id="p-seats"></div>
 			</div>
 		</div>
+
+		<div class="table-wrap bj-wrap" id="bj-table" hidden>
+			<div class="bj">
+				<div class="bj-felt"></div>
+				<div class="bj-rules">Blackjack pays 3 to 2 · Dealer stands on soft 17</div>
+				<div class="bj-dealer" id="bj-dealer"></div>
+				<div class="bj-msg" id="bj-msg"></div>
+				<div id="bj-spots"></div>
+			</div>
+		</div>
+
 		<section class="actions" id="actions"></section>
 		<section class="controls" id="controls"></section>
 		<details class="log">
-			<summary>Hand log</summary>
+			<summary>Table log</summary>
 			<ol id="log"></ol>
 		</details>
 	</main>

@@ -1,7 +1,7 @@
 // PeerJS wrapper. The host's browser is the dealer; players connect straight to it.
 // Needs the global `Peer` from peerjs.min.js.
 
-const PREFIX = 'pokernight-v1-';
+const PREFIX = 'casinonight-v1-';
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';
 const PING_MS = 4000;
 // Generous: browsers slow timers in background tabs. A closed tab drops the connection anyway.
@@ -17,7 +17,7 @@ export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^A-Z]/g,
 
 function explain(err) {
 	switch (err && err.type) {
-		case 'peer-unavailable': return 'No table with that code. Check the code, or ask the host if their tab is still open.';
+		case 'peer-unavailable': return 'No room with that code. Check the code, or ask the host if their tab is still open.';
 		case 'network':
 		case 'server-error':
 		case 'socket-error':
