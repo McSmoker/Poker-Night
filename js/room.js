@@ -1,11 +1,11 @@
 // A casino room: one set of seats and chip stacks shared by every game.
-// The host picks which game is on; chips carry over when it switches. No DOM, no network.
+// Players only play each other, never the house. The host picks which game is on;
+// chips carry over when it switches. No DOM, no network.
 import { pokerGame } from './poker.js';
-import { blackjackGame } from './blackjack.js';
 
-export const GAMES = [blackjackGame, pokerGame];
+export const GAMES = [pokerGame];
 
-// Below this you can buy back in (a blackjack minimum bet or a poker big blind).
+// Below this you can buy back in (a poker big blind).
 export const REBUY_BELOW = 20;
 
 export function newRoom(opts = {}) {
