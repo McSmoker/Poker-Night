@@ -1,31 +1,7 @@
-// Rules tests. Run: gjs -m test/poker.test.js  (or open test/index.html in a browser)
+// Poker rules tests. Run: gjs -m test/poker.test.js
 import * as P from '../js/poker.js';
 
-const results = [];
-function test(name, fn) {
-	try {
-		fn();
-		results.push([true, name]);
-	} catch (e) {
-		results.push([false, name, String(e) + '\n' + (e && e.stack ? e.stack : '')]);
-	}
-}
-function eq(a, b, msg = '') {
-	const sa = JSON.stringify(a);
-	const sb = JSON.stringify(b);
-	if (sa !== sb) throw new Error(`${msg} expected ${sb}, got ${sa}`);
-}
-function ok(v, msg = 'expected truthy') {
-	if (!v) throw new Error(msg);
-}
-function throws(fn, msg = 'expected an error') {
-	try {
-		fn();
-	} catch {
-		return;
-	}
-	throw new Error(msg);
-}
+import { test, eq, ok, throws, report } from './harness.js';
 
 const C = (s) => s.split(' ').map(P.parseCard);
 const score = (s) => P.bestHand(C(s)).score;
@@ -275,27 +251,4 @@ test('random play keeps every chip (2000 hands)', () => {
 	}
 });
 
-// ---------- report ----------
-let failed = 0;
-const lines = [];
-for (const [pass, name, err] of results) {
-	lines.push(`${pass ? 'ok  ' : 'FAIL'} ${name}`);
-	if (!pass) {
-		failed++;
-		lines.push('     ' + err.split('\n').join('\n     '));
-	}
-}
-lines.push(`${results.length - failed}/${results.length} passed`);
-const out = lines.join('\n');
-if (globalThis.document) {
-	document.body.textContent = '';
-	const pre = document.createElement('pre');
-	pre.textContent = out;
-	document.body.append(pre);
-} else {
-	print(out);
-	if (failed) {
-		const System = (await import('system')).default;
-		System.exit(1);
-	}
-}
+await report();
