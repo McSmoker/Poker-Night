@@ -1,0 +1,211 @@
+// Street Dice table and action bar, written so a first-timer can follow along.
+import { $, el, fmt } from './ui.js';
+
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+let actionsKey = '';
+let lastRoll = '';
+
+function die(n, tumble) {
+	const d = el('div', 'die' + (tumble ? ' tumble' : ''));
+	for (let k = 0; k < 9; k++) d.append(el('i', PIPS[n].includes(k) ? 'on' : ''));
+	return d;
+}
+
+const name = (v, i) => (i === v.you ? 'You' : v.seats[i].name);
+
+// ctx: { isHost, turnEnds, act(move, amount), removeSeat(i) }
+export function renderDice(v, ctx) {
+	const r = v.round;
+	const live = r && r.phase !== 'done';
+	const sh = r && live ? r.shooter : v.shooter;
+	const shName = sh >= 0 ? v.seats[sh].name : '';
+	const youShoot = sh === v.you;
+	$('info').textContent = `Street Dice · Minimum bet ${fmt(v.minBet)}${v.roundNo ? ` · Round ${v.roundNo}` : ''}`;
+
+	// Who has the dice, and what's going on, in plain words.
+	const who = $('d-who');
+	const now = $('d-now');
+	const outcomes = $('d-outcomes');
+	outcomes.replaceChildren();
+	const outcome = (cls, k, text) => {
+		const o = el('div', 'outcome ' + cls);
+		o.append(el('span', 'k', k), el('span', '', text));
+		outcomes.append(o);
+	};
+	const against = youShoot ? 'everyone who bet against you' : `everyone who bet against ${shName}`;
+	const winner = youShoot ? 'You win' : `${shName} wins`;
+	who.textContent = sh < 0 ? '' : youShoot ? 'You have the dice' : `${shName} has the dice${v.streak > 1 ? ` · ${v.streak} wins in a row` : ''}`;
+	if (!r || r.phase === 'done') {
+		now.textContent = resultText(v, r) || (v.seats.filter(Boolean).length < 2 ? 'Waiting for players… share the invite link.' : ctx.isHost ? `Press ${v.dealLabel} to start.` : 'Waiting for the next round.');
+	} else if (r.phase === 'stake') {
+		now.textContent = youShoot ? 'Bet on yourself to start the round' : `${shName} is choosing a bet`;
+	} else if (r.phase === 'fade') {
+		const left = r.line - r.covered;
+		now.textContent = youShoot ? `You bet ${fmt(r.line)}. Waiting for others to bet against you` : `${shName} bets ${fmt(r.line)} on themselves. ${fmt(left)} is still open to bet against`;
+	} else if (r.point === null) {
+		now.textContent = youShoot ? 'Your come-out roll' : `${shName}'s come-out roll`;
+		outcome('w', '7 or 11', `${winner} and collects the bets`);
+		outcome('l', '2, 3 or 12', `Craps: ${against} wins`);
+		outcome('', 'Anything else', 'That number becomes the point');
+	} else {
+		now.textContent = youShoot ? `You need another ${r.point} before a 7` : `${shName} needs another ${r.point} before a 7`;
+		outcome('w', `Rolls a ${r.point}`, `${winner} and collects the bets`);
+		outcome('l', 'Rolls a 7', `${youShoot ? 'You lose' : `${shName} loses`}, ${against} wins, and the dice move on`);
+		outcome('', 'Anything else', 'Nothing happens. Roll again');
+	}
+
+	const dice = $('d-dice');
+	const rollKey = r && r.dice ? `${v.roundNo}:${r.rolls.length}` : '';
+	dice.replaceChildren();
+	if (r && r.dice) {
+		const fresh = rollKey !== lastRoll;
+		dice.append(die(r.dice[0], fresh), die(r.dice[1], fresh));
+		if (r.rolls.length > 1) dice.append(el('span', 'rolls', 'Rolls: ' + r.rolls.join(' · ')));
+	}
+	lastRoll = rollKey;
+
+	const timer = $('d-timer');
+	timer.hidden = !(live && ctx.turnEnds);
+
+	// The bets, one line each.
+	const bets = $('d-bets');
+	bets.replaceChildren();
+	const line = (left, right, cls = '') => {
+		const li = el('li', cls);
+		li.append(el('span', '', left), el('span', 'num', right));
+		bets.append(li);
+	};
+	if (r && r.line) {
+		line(`${name(v, r.shooter)} bet on ${r.shooter === v.you ? 'yourself' : 'themselves'}`, fmt(r.line));
+		for (const f of r.fades) line(`${name(v, f.seat)} bet against ${r.shooter === v.you ? 'you' : v.seats[r.shooter].name}`, fmt(f.amount), f.seat === v.you ? 'mine' : '');
+		if (r.phase === 'fade' && r.line > r.covered) line('Not covered yet', fmt(r.line - r.covered), 'muted');
+		for (const j of r.passed) line(`${name(v, j)} passed`, '', 'muted');
+		if (r.phase === 'fade') for (const j of r.waiting) line(`${name(v, j)} is deciding…`, '', 'muted');
+	} else bets.append(el('li', 'muted', 'No bets yet.'));
+	const mine = r && r.fades.find((f) => f.seat === v.you);
+	if (mine && live && r.phase === 'roll') {
+		const you = el('li', 'you');
+		you.textContent = r.point === null
+			? `You bet ${fmt(mine.amount)} against ${shName}. You win ${fmt(mine.amount)} on 2, 3 or 12 and lose it on 7 or 11.`
+			: `You bet ${fmt(mine.amount)} against ${shName}. If a 7 comes first, you win ${fmt(mine.amount)}. If ${shName} rolls the ${r.point}, you lose ${fmt(mine.amount)}.`;
+		bets.append(you);
+	}
+
+	// Seats
+	const seats = $('d-seats');
+	seats.replaceChildren();
+	v.seats.forEach((s, i) => {
+		if (!s) return;
+		const li = el('li', 'dseat');
+		li.classList.toggle('shooter', i === sh);
+		li.classList.toggle('me', i === v.you);
+		li.classList.toggle('away', !s.connected);
+		li.append(el('b', '', s.name + (i === v.you ? ' (you)' : '')), el('span', 'stack', fmt(s.stack)));
+		let tag = '';
+		if (!s.connected) tag = 'Away';
+		else if (s.sittingOut) tag = 'Sitting out';
+		else if (i === sh) tag = 'Shooter';
+		if (tag) li.append(el('small', '', tag));
+		if (ctx.isHost && !s.connected && !(live && (i === r.shooter || r.fades.some((f) => f.seat === i)))) {
+			const rm = el('button', 'small remove', 'Remove');
+			rm.addEventListener('click', () => ctx.removeSeat(i));
+			li.append(rm);
+		}
+		seats.append(li);
+	});
+
+	renderActions(v, ctx);
+}
+
+function resultText(v, r) {
+	if (!r || !r.result) return '';
+	const shName = v.seats[r.shooter] ? v.seats[r.shooter].name : '';
+	if (r.result.void) return 'No bets this round.';
+	const you = r.shooter === v.you;
+	if (r.result.win) return `${r.result.total}! ${you ? 'You win' : `${shName} wins`} ${fmt(r.line)}.`;
+	return `${r.result.total}: ${r.result.sevenOut ? 'seven-out' : 'craps'}. ${you ? 'You lose' : `${shName} loses`} ${fmt(r.line)}.`;
+}
+
+// An amount picker: slider, number box and a button that says what it does.
+function amountPicker(min, max, label, onGo) {
+	const wrap = el('div', 'raise');
+	const slider = el('input');
+	slider.type = 'range';
+	slider.min = min;
+	slider.max = max;
+	const num = el('input', 'num');
+	num.type = 'number';
+	num.min = min;
+	num.max = max;
+	num.inputMode = 'numeric';
+	const go = el('button', 'raise-go');
+	const set = (val) => {
+		let x = Math.round(Number(val) || min);
+		x = Math.max(min, Math.min(max, x));
+		slider.value = num.value = x;
+		go.textContent = label(x);
+		go.dataset.x = x;
+	};
+	slider.addEventListener('input', () => set(slider.value));
+	num.addEventListener('change', () => set(num.value));
+	go.addEventListener('click', () => onGo(Number(go.dataset.x)));
+	return { wrap, slider, num, go, set };
+}
+
+function renderActions(v, ctx) {
+	const box = $('actions');
+	const L = v.legal;
+	const r = v.round;
+	const key = JSON.stringify(['dice', L, v.roundNo, r && r.covered, r && r.point, r && r.rolls.length]);
+	if (key === actionsKey && L) return;
+	actionsKey = key;
+	box.replaceChildren();
+	box.classList.toggle('mine', !!L);
+	if (!L) {
+		if (r && r.phase !== 'done') {
+			const sh = v.seats[r.shooter].name;
+			const text = r.phase === 'stake' ? `${sh} is choosing a bet…` : r.phase === 'fade' ? 'Waiting for bets against the shooter…' : `${sh} is rolling…`;
+			box.append(el('div', 'waiting', text));
+		}
+		return;
+	}
+	if (L.stake) {
+		const { min, max } = L.stake;
+		const p = amountPicker(min, max, (x) => `Bet ${fmt(x)} on yourself`, (x) => ctx.act('stake', x));
+		const presets = el('div', 'presets');
+		for (const [label, x] of [['Min', min], ['100', 100 * v.mult], ['250', 250 * v.mult], ['All in', max]]) {
+			if (x < min || x > max) continue;
+			const b = el('button', 'small', label);
+			b.addEventListener('click', () => p.set(x));
+			presets.append(b);
+		}
+		p.wrap.append(presets, p.slider, p.num, p.go);
+		p.set(min);
+		box.append(el('div', 'hint', 'You win if you roll 7 or 11 now, or make your point before a 7.'), p.wrap);
+	} else if (L.pass) {
+		const sh = v.seats[r.shooter].name;
+		const pass = el('button', 'fold', 'Pass');
+		pass.addEventListener('click', () => ctx.act('pass'));
+		if (L.fade) {
+			const { min, max } = L.fade;
+			const p = amountPicker(min, max, (x) => `Bet ${fmt(x)} against ${sh}`, (x) => ctx.act('fade', x));
+			const presets = el('div', 'presets');
+			for (const [label, x] of [['Half', Math.max(1, Math.floor(max / 2))], ['All of it', max]]) {
+				const b = el('button', 'small', label);
+				b.addEventListener('click', () => p.set(x));
+				presets.append(b);
+			}
+			p.wrap.append(presets, p.slider, p.num, p.go);
+			p.set(max);
+			box.append(el('div', 'hint', `You win if ${sh} rolls craps now, or a 7 before the point.`), p.wrap, pass);
+		} else box.append(pass);
+	} else if (L.roll) {
+		const b = el('button', 'raise-go roll', r.point === null ? 'Roll the come-out' : `Roll for the ${r.point}`);
+		b.addEventListener('click', () => ctx.act('roll'));
+		box.append(b);
+	}
+}
+
+export function resetDiceActions() {
+	actionsKey = '';
+}

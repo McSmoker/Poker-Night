@@ -1,9 +1,15 @@
 // A casino room: one set of seats and chip stacks shared by every game.
-// Players only play each other, never the house. The host picks which game is on;
-// chips carry over when it switches. No DOM, no network.
+// Players only play each other, never the house. Chips carry over when the game switches.
+// No DOM, no network.
+//
+// Underdog's Call: the player furthest behind picks the next game (the host picks while
+// nobody is behind), and may call one Double Round per game: every blind, ante, bring-in
+// and minimum line bet doubles for one hand or dice round.
 import { pokerGame } from './poker.js';
+import { studGame } from './stud.js';
+import { diceGame } from './dice.js';
 
-export const GAMES = [pokerGame];
+export const GAMES = [pokerGame, diceGame, studGame];
 
 // Below this you can buy back in (a poker big blind).
 export const REBUY_BELOW = 20;
@@ -15,6 +21,10 @@ export function newRoom(opts = {}) {
 		startStack: opts.startStack ?? 1000,
 		games: {},
 		current: null,
+		host: opts.host ?? 0, // the host's seat: picks the game while there's no underdog
+		stats: { biggestPot: null, hotStreak: null },
+		double: { next: false, used: false },
+		ended: false,
 	};
 	for (const G of GAMES) room.games[G.name] = G.create(room);
 	room.current = opts.game ?? GAMES[0].name;
@@ -96,16 +106,85 @@ export function rebuy(room, i) {
 	say(room, `${s.name} buys back in for ${room.startStack}.`);
 }
 
-export function switchGame(room, name) {
+// ---------- standings and Underdog's Call ----------
+
+// What a seat is up or down on the night: chips (counting what's in play) minus what they bought in for.
+export function net(room, i) {
+	const s = room.seats[i];
+	if (!s) return 0;
+	const { G, g } = active(room);
+	return s.stack + (G.inPlay ? G.inPlay(g, i) : 0) - s.buyins * room.startStack;
+}
+
+// The one player furthest behind, if anyone is behind on their own. -1 otherwise.
+export function underdog(room) {
+	const seats = room.seats.map((s, i) => i).filter((i) => room.seats[i]);
+	if (seats.length < 2) return -1;
+	const nets = seats.map((i) => net(room, i));
+	const low = Math.min(...nets);
+	if (low === Math.max(...nets) || nets.filter((x) => x === low).length > 1) return -1;
+	const i = seats[nets.indexOf(low)];
+	return room.seats[i].connected ? i : -1;
+}
+
+// Who picks the game: the underdog, or the host while there isn't one.
+export function picker(room) {
+	const u = underdog(room);
+	return u >= 0 ? u : room.host;
+}
+
+// by: the seat asking; leave it out to switch regardless (tests, the host's own code).
+export function switchGame(room, name, by) {
 	if (name === room.current) return;
 	const next = GAMES.find((x) => x.name === name);
 	if (!next) throw new Error('Unknown game.');
+	if (by != null && by !== picker(room)) throw new Error('Only the underdog picks the game.');
 	if (isLive(room)) throw new Error('Finish this hand first.');
 	const { G, g } = active(room);
 	G.exit(g);
 	room.current = name;
 	next.enter(room.games[name]);
-	say(room, `— Now playing ${next.title} —`);
+	room.double = { next: false, used: false };
+	say(room, `— Now playing ${next.title}${by != null && by !== room.host ? `, picked by ${room.seats[by].name}` : ''} —`);
+}
+
+export function callDouble(room, i) {
+	if (i !== underdog(room)) throw new Error('Only the underdog can call a Double Round.');
+	if (room.double.used || room.double.next) throw new Error('The Double Round for this game is already called.');
+	room.double.next = true;
+	say(room, `${room.seats[i].name} calls a Double Round! The next ${isLive(room) ? 'one' : 'deal'} plays for double.`);
+}
+
+// Starts the next hand or dice round, doubled if the underdog called it.
+export function deal(room) {
+	if (room.ended) throw new Error('The night is over.');
+	const { G, g } = active(room);
+	g.mult = room.double.next ? 2 : 1;
+	try {
+		G.deal(g);
+	} catch (e) {
+		g.mult = 1;
+		throw e;
+	}
+	if (room.double.next) room.double = { next: false, used: true };
+}
+
+export function endNight(room) {
+	if (isLive(room)) throw new Error('Finish this hand first.');
+	room.ended = true;
+	say(room, '— The night is over —');
+}
+
+export function resumeNight(room) {
+	room.ended = false;
+	say(room, '— Back to the tables —');
+}
+
+export function standings(room) {
+	return room.seats
+		.map((s, i) => s && { seat: i, name: s.name, stack: s.stack, buyins: s.buyins, net: net(room, i), connected: s.connected })
+		.filter(Boolean)
+		.sort((a, b) => b.net - a.net);
 }
 
 export function action(room, i, msg) {
@@ -118,12 +197,30 @@ export function action(room, i, msg) {
 // What one seat sees: the room around it plus the current game's own view.
 export function viewFor(room, viewer) {
 	const { G, g } = active(room);
+	const live = G.live(g);
+	const u = underdog(room);
+	const st = standings(room);
 	return {
 		...G.viewFor(g, viewer),
 		game: G.name,
+		live,
+		rebuyBelow: REBUY_BELOW,
+		dealLabel: G.dealLabel,
 		games: GAMES.map((x) => ({ name: x.name, title: x.title })),
-		canSwitch: !G.live(g),
-		canDeal: G.canDeal(g),
+		picker: picker(room),
+		canSwitch: !live && !room.ended && viewer === picker(room),
+		canDeal: !room.ended && G.canDeal(g),
+		underdog: u,
+		leader: st.length > 1 && st[0].net > st[1].net ? st[0].seat : -1,
+		standings: st,
+		double: {
+			on: live && g.mult > 1,
+			next: room.double.next,
+			used: room.double.used,
+			canCall: viewer === u && !room.double.used && !room.double.next,
+		},
+		ended: room.ended,
+		stats: room.stats,
 		startStack: room.startStack,
 		canRebuy: !!room.seats[viewer] && room.seats[viewer].stack < REBUY_BELOW && !G.busy(g, viewer),
 	};
