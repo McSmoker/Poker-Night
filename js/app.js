@@ -3,10 +3,13 @@ import * as R from './room.js';
 import { makeCode, cleanCode, hostTable, joinTable } from './net.js';
 import { $, el, fmt, toggle, toast, startCards, endCards } from './ui.js';
 import { renderPoker, resetPokerActions } from './ui-poker.js';
+import { renderDice, resetDiceActions } from './ui-dice.js';
 
-// One renderer per game; `table` is the id of its markup in index.html.
+// One renderer per game; `table` is the id of its markup in index.html. Stud draws on the Hold'em table.
 const SCREENS = {
 	poker: { table: 'poker-table', render: renderPoker, reset: resetPokerActions },
+	stud: { table: 'poker-table', render: renderPoker, reset: resetPokerActions },
+	dice: { table: 'dice-table', render: renderDice, reset: resetDiceActions },
 };
 
 const TURN_MS = 30000;
@@ -21,6 +24,7 @@ const app = {
 	view: null,
 	shownGame: null,
 	turnEnds: 0,
+	turnTotal: TURN_MS,
 	timerOn: false,
 	timerKey: null,
 	timerHandle: null,
@@ -118,6 +122,7 @@ function startHosting(name, tries) {
 			app.code = code;
 			app.room = R.newRoom();
 			app.mySeat = R.addPlayer(app.room, 'host', name);
+			app.room.host = app.mySeat;
 			enterRoom();
 			window.addEventListener('beforeunload', (e) => {
 				e.preventDefault();
@@ -147,6 +152,8 @@ function startHosting(name, tries) {
 function apply(seat, msg) {
 	const room = app.room;
 	if (msg.t === 'game') R.action(room, seat, msg);
+	else if (msg.t === 'switch') R.switchGame(room, String(msg.game), seat);
+	else if (msg.t === 'double') R.callDouble(room, seat);
 	else if (msg.t === 'rebuy') R.rebuy(room, seat);
 	else if (msg.t === 'sitout') R.setSittingOut(room, seat, !!msg.out);
 	else return false;
@@ -183,27 +190,32 @@ function hostDo(fn) {
 function publish() {
 	manageTimers();
 	const turnMs = app.turnEnds ? Math.max(0, app.turnEnds - Date.now()) : 0;
-	for (const [conn, seat] of app.seatOf) app.net.send(conn, { t: 'view', view: R.viewFor(app.room, seat), turnMs });
+	const turnTotal = app.turnTotal;
+	for (const [conn, seat] of app.seatOf) app.net.send(conn, { t: 'view', view: R.viewFor(app.room, seat), turnMs, turnTotal });
 	render(R.viewFor(app.room, app.mySeat));
 }
 
 function manageTimers() {
 	const { G, g } = R.active(app.room);
 	const key = G.turnKey(g);
-	if (!app.timerOn || !key) {
+	// Some games (dice) are always on a clock; the rest only when the host turns the timer on.
+	const forcedMs = G.turnMs ? G.turnMs(g) : 0;
+	if (!key || (!app.timerOn && !forcedMs)) {
 		clearTimeout(app.timerHandle);
 		app.timerKey = null;
 		app.turnEnds = 0;
 	} else if (key !== app.timerKey) {
+		const ms = forcedMs || TURN_MS;
 		app.timerKey = key;
 		clearTimeout(app.timerHandle);
-		app.turnEnds = Date.now() + TURN_MS;
+		app.turnEnds = Date.now() + ms;
+		app.turnTotal = ms;
 		app.timerHandle = setTimeout(() => {
 			if (G.turnKey(g) !== key) return;
 			hostDo(() => G.timeout(g));
-		}, TURN_MS);
+		}, ms);
 	}
-	const ready = app.autoDeal && !G.live(g) && G.autoDealReady(g);
+	const ready = app.autoDeal && !app.room.ended && !G.live(g) && G.autoDealReady(g);
 	if (ready && app.autoDealGame !== G.name) {
 		clearTimeout(app.autoDealHandle);
 		app.autoDealGame = G.name;
@@ -211,7 +223,7 @@ function manageTimers() {
 			app.autoDealHandle = null;
 			app.autoDealGame = null;
 			const now = R.active(app.room);
-			if (now.G === G && app.autoDeal && !G.live(g) && G.autoDealReady(g)) hostDo(() => G.deal(g));
+			if (now.G === G && app.autoDeal && !app.room.ended && !G.live(g) && G.autoDealReady(g)) hostDo(() => R.deal(app.room));
 		}, G.autoDealMs);
 	} else if (!ready && app.autoDealHandle) {
 		clearTimeout(app.autoDealHandle);
@@ -236,6 +248,7 @@ function startJoining(name, code) {
 				enterRoom();
 			} else if (msg.t === 'view' && app.mode === 'client') {
 				app.turnEnds = msg.turnMs ? Date.now() + msg.turnMs : 0;
+				app.turnTotal = msg.turnTotal || TURN_MS;
 				render(msg.view);
 			} else if (msg.t === 'error') {
 				if (app.mode === 'client') toast(msg.text);
@@ -274,9 +287,9 @@ function render(v) {
 	app.view = v;
 	if (v.game !== app.shownGame) {
 		app.shownGame = v.game;
-		for (const [name, sc] of Object.entries(SCREENS)) {
+		for (const sc of Object.values(SCREENS)) {
 			sc.reset();
-			$(sc.table).hidden = name !== v.game;
+			$(sc.table).hidden = sc.table !== SCREENS[v.game].table;
 		}
 		const title = v.games.find((x) => x.name === v.game).title;
 		document.title = title + ' · Casino Night';
@@ -285,40 +298,64 @@ function render(v) {
 	SCREENS[v.game].render(v, ctx());
 	endCards();
 	renderGames(v);
+	renderBanner(v);
 	renderControls(v);
+	renderStandings(v);
+	renderFinal(v);
 	$('log').replaceChildren(...v.log.slice().reverse().map((t) => el('li', '', t)));
 	tickTimer();
 }
 
-// Game tabs: the host switches, everyone else sees what's on.
+// Game tabs: the underdog (or the host, while nobody is behind) switches; everyone sees what's on.
 function renderGames(v) {
 	const box = $('games');
 	box.replaceChildren();
 	box.hidden = v.games.length < 2;
+	const picks = v.picker === v.you;
 	for (const x of v.games) {
 		const b = el('button', 'tab' + (x.name === v.game ? ' on' : ''), x.title);
 		b.setAttribute('aria-pressed', String(x.name === v.game));
-		if (app.mode !== 'host') b.disabled = x.name !== v.game;
-		else if (x.name !== v.game) {
+		if (x.name !== v.game) {
 			b.disabled = !v.canSwitch;
-			b.title = v.canSwitch ? `Switch the room to ${x.title}` : 'Finish this hand first';
-			b.addEventListener('click', () => hostDo(() => R.switchGame(app.room, x.name)));
+			const pickerName = v.seats[v.picker] ? v.seats[v.picker].name : 'the host';
+			b.title = !picks ? `${pickerName} picks the game` : v.canSwitch ? `Switch the room to ${x.title}` : 'Finish this hand first';
+			b.addEventListener('click', () => send({ t: 'switch', game: x.name }));
 		}
 		box.append(b);
 	}
+}
+
+// Who the underdog is and whether this hand plays for double.
+function renderBanner(v) {
+	const box = $('banner');
+	box.replaceChildren();
+	const u = v.underdog;
+	if (v.double.on) box.append(el('span', 'double', 'Double Round: every bet and blind is doubled'));
+	else if (v.double.next) box.append(el('span', 'double', 'Double Round called: the next deal plays for double'));
+	if (u >= 0) {
+		const you = u === v.you;
+		const text = you
+			? `You're the underdog: you pick the game${v.double.canCall ? ' and can call a Double Round' : ''}.`
+			: `${v.seats[u].name} is the underdog and picks the game.`;
+		box.append(el('span', 'underdog', text));
+	}
+	box.hidden = !box.childElementCount;
 }
 
 function renderControls(v) {
 	const box = $('controls');
 	box.replaceChildren();
 	const me = v.seats[v.you];
+	if (v.double.canCall) {
+		const d = el('button', 'double', 'Call a Double Round');
+		d.title = 'Every bet and blind doubles for one hand or dice round. Once per game.';
+		d.addEventListener('click', () => send({ t: 'double' }));
+		box.append(d);
+	}
 	if (app.mode === 'host') {
-		const deal = el('button', 'primary', 'Deal');
+		const deal = el('button', 'primary', v.dealLabel || 'Deal');
 		deal.disabled = !v.canDeal;
-		deal.addEventListener('click', () => {
-			const { G, g } = R.active(app.room);
-			hostDo(() => G.deal(g));
-		});
+		deal.addEventListener('click', () => hostDo(() => R.deal(app.room)));
 		box.append(deal);
 		box.append(toggle('Deal next hand automatically', app.autoDeal, (on) => {
 			app.autoDeal = on;
@@ -329,6 +366,15 @@ function renderControls(v) {
 			app.timerKey = null;
 			publish();
 		}));
+	}
+	if (app.mode === 'host') {
+		const end = el('button', '', 'End the night');
+		end.disabled = v.live;
+		end.title = v.live ? 'Finish this hand first' : 'Show everyone the final standings';
+		end.addEventListener('click', () => {
+			if (confirm('End the night and show everyone the final standings?')) hostDo(() => R.endNight(app.room));
+		});
+		box.append(end);
 	}
 	if (me) {
 		const sit = el('button', '', me.sittingOut ? 'Sit back in' : 'Sit out');
@@ -342,12 +388,63 @@ function renderControls(v) {
 	}
 }
 
+const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
+
+// Everyone's result for the night: chips minus what they bought in for.
+function renderStandings(v) {
+	const list = $('standings');
+	list.replaceChildren();
+	for (const p of v.standings) {
+		const li = el('li', p.seat === v.you ? 'me' : '');
+		const nameBox = el('span', 'who', p.name + (p.seat === v.you ? ' (you)' : ''));
+		if (p.seat === v.leader) nameBox.append(el('small', 'badge lead', 'chip leader'));
+		if (p.seat === v.underdog) nameBox.append(el('small', 'badge dog', 'underdog'));
+		if (p.stack < v.rebuyBelow) nameBox.append(el('small', 'badge bust', 'busted'));
+		li.append(nameBox, el('span', 'chips', fmt(p.stack)), el('span', 'net ' + (p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''), signed(p.net)));
+		list.append(li);
+	}
+	$('records').textContent = records(v).join(' · ');
+}
+
+function records(v) {
+	const out = [];
+	const { biggestPot: pot, hotStreak: hot } = v.stats;
+	if (pot) out.push(`Biggest pot: ${fmt(pot.amount)} to ${pot.name} (${pot.game})`);
+	if (hot) out.push(`Hottest dice: ${hot.name}, ${hot.n > 1 ? `${hot.n} wins in a row` : "1 win"}`);
+	return out;
+}
+
+// The end of the night: final standings for everyone; the host can reopen the tables.
+function renderFinal(v) {
+	$('final').hidden = !v.ended;
+	if (!v.ended) return;
+	const list = $('final-standings');
+	list.replaceChildren();
+	for (const p of v.standings) {
+		const li = el('li', p.seat === v.you ? 'me' : '');
+		li.append(el('span', 'who', p.name), el('span', 'net ' + (p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''), signed(p.net)));
+		list.append(li);
+	}
+	const top = v.standings[0];
+	const recs = records(v);
+	if (top && top.net > 0) recs.unshift(`${top.name} took the most money: ${signed(top.net)}`);
+	$('final-records').replaceChildren(...recs.map((t) => el('li', '', t)));
+	const actions = $('final-actions');
+	actions.replaceChildren();
+	if (app.mode === 'host') {
+		const back = el('button', 'primary', 'Keep playing');
+		back.addEventListener('click', () => hostDo(() => R.resumeNight(app.room)));
+		actions.append(back);
+	} else actions.append(el('p', 'hint', 'Thanks for playing. The host can reopen the tables.'));
+}
+
 function tickTimer() {
-	const bar = document.querySelector('.timer i');
-	if (!bar || !app.turnEnds) return;
+	if (!app.turnEnds) return;
 	const left = Math.max(0, app.turnEnds - Date.now());
-	bar.style.width = (left / TURN_MS) * 100 + '%';
-	bar.classList.toggle('low', left < 8000);
+	for (const bar of document.querySelectorAll('.timer i')) {
+		bar.style.width = (left / app.turnTotal) * 100 + '%';
+		bar.classList.toggle('low', left < 8000);
+	}
 }
 setInterval(tickTimer, 250);
 

@@ -1,4 +1,4 @@
-// Hold'em table and action bar.
+// Hold'em and Seven Card Stud: the table and the action bar.
 import { $, el, fmt, cardEl, seatOrder } from './ui.js';
 
 let actionsKey = '';
@@ -7,7 +7,11 @@ let actionsKey = '';
 export function renderPoker(v, ctx) {
 	const h = v.hand;
 	const done = h && h.phase === 'done';
-	$('info').textContent = `Hold'em · Blinds ${v.sb}/${v.bb}${v.handNo ? ` · Hand ${v.handNo}` : ''}`;
+	const stud = v.variant === 'stud';
+	$('info').textContent = stud
+		? `Seven Card Stud · Ante ${5 * v.mult}, bring-in ${v.sb}${v.handNo ? ` · Hand ${v.handNo}` : ''}`
+		: `Hold'em · Blinds ${v.sb}/${v.bb}${v.handNo ? ` · Hand ${v.handNo}` : ''}`;
+	$('poker-table').classList.toggle('stud', stud);
 
 	const winners = new Set();
 	const hiCards = new Set();
@@ -56,12 +60,17 @@ export function renderPoker(v, ctx) {
 		seat.classList.toggle('winner', winners.has(i));
 
 		const cards = el('div', 'cards');
-		s.hole.forEach((c, k) => cards.append(cardEl(c, `${v.handNo}s${i}c${k}`, { hi: hiCards.has(c) })));
+		s.hole.forEach((c, k) => {
+			const card = cardEl(c, `${v.handNo}s${i}c${k}`, { hi: hiCards.has(c) });
+			// Stud: your face-down cards are lifted and dimmed so you know only you see them.
+			if (stud && c != null && !s.up[k] && !(done && h.showdown)) card.classList.add('down');
+			cards.append(card);
+		});
 		seat.append(cards);
 
 		const plate = el('div', 'plate');
 		plate.append(el('span', 'name', s.name + (i === v.you ? ' (you)' : '')), el('span', 'stack', fmt(s.stack)));
-		if (i === v.button) plate.append(el('span', 'dealer', 'D'));
+		if (!stud && i === v.button) plate.append(el('span', 'dealer', 'D'));
 		seat.append(plate);
 
 		let tag = '';

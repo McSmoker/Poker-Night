@@ -40,6 +40,7 @@
 			<nav class="games" id="games" aria-label="Games"></nav>
 			<div class="info" id="info"></div>
 		</header>
+		<div class="banner" id="banner" hidden></div>
 
 		<div class="table-wrap" id="poker-table" hidden>
 			<div class="table">
@@ -53,8 +54,30 @@
 			</div>
 		</div>
 
+		<div class="dice-wrap" id="dice-table" hidden>
+			<div class="dice-felt">
+				<p class="dice-who" id="d-who"></p>
+				<p class="dice-now" id="d-now"></p>
+				<div class="dice-pair" id="d-dice" aria-hidden="true"></div>
+				<div class="dice-outcomes" id="d-outcomes"></div>
+				<div class="dice-timer timer" id="d-timer" hidden><i></i></div>
+			</div>
+			<div class="dice-side">
+				<section class="dice-bets">
+					<h2>On the table</h2>
+					<ul id="d-bets"></ul>
+				</section>
+				<ul class="dice-seats" id="d-seats"></ul>
+			</div>
+		</div>
+
 		<section class="actions" id="actions"></section>
 		<section class="controls" id="controls"></section>
+		<section class="standings" aria-labelledby="standings-h">
+			<h2 id="standings-h">Standings</h2>
+			<ol id="standings"></ol>
+			<p class="records" id="records"></p>
+		</section>
 		<details class="log">
 			<summary>Table log</summary>
 			<ol id="log"></ol>
@@ -65,6 +88,14 @@
 		<div class="panel">
 			<p id="overlay-text"></p>
 			<a class="button primary" href="./">Back to the lobby</a>
+		</div>
+	</div>
+	<div id="final" class="overlay" hidden>
+		<div class="panel final">
+			<h2>The night is over</h2>
+			<ol id="final-standings" class="final-standings"></ol>
+			<ul id="final-records" class="final-records"></ul>
+			<div id="final-actions"></div>
 		</div>
 	</div>
 	<div id="toast" class="toast" role="status" hidden></div>

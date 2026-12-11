@@ -80,4 +80,97 @@ test('removing a seat frees it for the next player', () => {
 	eq(r.seats[1].stack, 1000);
 });
 
+// ---------- Underdog's Call ----------
+
+test('the three games are in the room, sharing the seats', () => {
+	const r = room(2);
+	eq(R.GAMES.map((G) => G.name), ['poker', 'dice', 'stud']);
+	ok(r.games.dice.seats === r.seats && r.games.stud.seats === r.seats);
+});
+
+test('nobody is the underdog while everyone is even; then the one furthest behind', () => {
+	const r = room(3);
+	eq(R.underdog(r), -1);
+	eq(R.picker(r), 0, 'the host picks');
+	r.seats[2].stack = 400;
+	r.seats[1].stack = 1600;
+	eq(R.underdog(r), 2);
+	eq(R.net(r, 2), -600);
+	r.seats[0].stack = 400;
+	eq(R.underdog(r), -1, 'a tie for last: no underdog');
+});
+
+test('rebuys count against you', () => {
+	const r = room(2);
+	r.seats[0].stack = 0;
+	R.rebuy(r, 0);
+	r.seats[1].stack = 1000;
+	eq(R.net(r, 0), -1000);
+	eq(R.underdog(r), 0);
+});
+
+test('only the underdog picks the game', () => {
+	const r = room(3);
+	r.seats[1].stack = 500;
+	r.seats[2].stack = 1500;
+	throws(() => R.switchGame(r, 'dice', 0), 'the host cannot pick while there is an underdog');
+	R.switchGame(r, 'dice', 1);
+	eq(r.current, 'dice');
+	ok(R.viewFor(r, 1).canSwitch);
+	ok(!R.viewFor(r, 0).canSwitch);
+});
+
+test('an away underdog hands the pick back to the host', () => {
+	const r = room(3);
+	r.seats[1].stack = 500;
+	r.seats[2].stack = 1500;
+	R.disconnect(r, 1);
+	eq(R.picker(r), 0);
+});
+
+test('a Double Round doubles one deal, once per game', () => {
+	const r = room(3);
+	r.seats[1].stack = 500;
+	r.seats[2].stack = 1500;
+	throws(() => R.callDouble(r, 0), 'only the underdog');
+	R.callDouble(r, 1);
+	throws(() => R.callDouble(r, 1), 'only once');
+	R.deal(r);
+	const h = r.games.poker.hand;
+	eq(r.seats[h.bbSeat].total, 40);
+	ok(R.viewFor(r, 0).double.on);
+	// Fold it out; the next hand is back to normal.
+	while (P.handLive(r.games.poker)) R.action(r, r.games.poker.hand.toAct, { game: 'poker', move: 'fold' });
+	R.deal(r);
+	eq(r.seats[r.games.poker.hand.bbSeat].total, 20);
+	ok(!R.viewFor(r, 1).double.canCall, 'used for this game');
+	while (P.handLive(r.games.poker)) R.action(r, r.games.poker.hand.toAct, { game: 'poker', move: 'fold' });
+	R.switchGame(r, 'stud', R.picker(r));
+	ok(R.viewFor(r, R.underdog(r)).double.canCall, 'a new game gives a new Double Round');
+});
+
+test('chips in play count toward the standings', () => {
+	const r = room(2);
+	R.switchGame(r, 'dice');
+	R.deal(r);
+	R.action(r, 0, { game: 'dice', move: 'stake', amount: 300 });
+	eq(R.net(r, 0), 0, 'the line bet is still yours');
+	eq(R.standings(r).map((p) => p.net), [0, 0]);
+});
+
+test('the night ends between hands and keeps the records', () => {
+	const r = room(2);
+	R.deal(r);
+	throws(() => R.endNight(r), 'not mid-hand');
+	while (P.handLive(r.games.poker)) R.action(r, r.games.poker.hand.toAct, { game: 'poker', move: 'fold' });
+	eq(r.stats.biggestPot.amount, 30);
+	R.endNight(r);
+	const v = R.viewFor(r, 1);
+	ok(v.ended);
+	ok(!v.canDeal);
+	throws(() => R.deal(r));
+	R.resumeNight(r);
+	ok(R.viewFor(r, 0).canDeal);
+});
+
 await report();

@@ -1,6 +1,7 @@
-// Pure no-limit Texas Hold'em rules. No DOM, no network: the host runs this,
-// tests drive it directly. Cards are ints 0..51: rank = c >> 2 (0 = deuce,
-// 12 = ace), suit = c & 3.
+// No-limit poker: the betting, side pots and showdown shared by Hold'em and Stud,
+// plus the Hold'em deal. No DOM, no network: the host runs this, tests drive it
+// directly. Cards are ints 0..51: rank = c >> 2 (0 = deuce, 12 = ace), suit = c & 3.
+// A variant (`g.rules`) deals the cards and says when a street ends; stud.js is the other one.
 
 export const RANKS = '23456789TJQKA';
 export const SUITS = 'cdhs';
@@ -111,22 +112,27 @@ export function bestHand(cards) {
 
 // ---------- table and hand state ----------
 
-function handFields() {
-	return { inHand: false, hole: [], bet: 0, total: 0, folded: false, allIn: false, acted: false, best: null };
+// `up[k]` says hole card k is dealt face up (Stud); Hold'em cards are all face down.
+export function handFields() {
+	return { inHand: false, hole: [], up: [], bet: 0, total: 0, folded: false, allIn: false, acted: false, best: null };
 }
 
-// opts.seats / opts.log: share them with a room (room.js) so chips carry between games.
+// opts.seats / opts.log / opts.stats: share them with a room (room.js) so chips carry between games.
+// opts.rules: the variant, Hold'em by default.
 export function newGame(opts = {}) {
 	const maxSeats = opts.maxSeats ?? 8;
 	return {
+		rules: opts.rules ?? HOLDEM,
 		sb: opts.sb ?? 10,
 		bb: opts.bb ?? 20,
+		mult: 1, // 2 during a Double Round: blinds, antes and the bring-in double
 		startStack: opts.startStack ?? 1000,
 		seats: opts.seats ?? Array(maxSeats).fill(null),
 		button: -1,
 		handNo: 0,
 		hand: null,
 		log: opts.log ?? [],
+		stats: opts.stats ?? null,
 	};
 }
 
@@ -136,7 +142,7 @@ export function clearTable(g) {
 	for (const s of g.seats) if (s) Object.assign(s, handFields());
 }
 
-function say(g, text) {
+export function say(g, text) {
 	g.log.push(text);
 	if (g.log.length > 60) g.log.splice(0, g.log.length - 60);
 }
@@ -203,7 +209,7 @@ export function rebuy(g, i) {
 
 const canAct = (s) => !!s && s.inHand && !s.folded && !s.allIn;
 
-function nextSeat(g, from, pred) {
+export function nextSeat(g, from, pred) {
 	const n = g.seats.length;
 	for (let k = 1; k <= n; k++) {
 		const i = (((from + k) % n) + n) % n;
@@ -221,7 +227,7 @@ function needsToAct(g, s) {
 	return g.seats.filter(canAct).length > 1;
 }
 
-function post(g, i, amount, label) {
+export function post(g, i, amount, label) {
 	const s = g.seats[i];
 	const amt = Math.min(amount, s.stack);
 	s.stack -= amt;
@@ -231,7 +237,7 @@ function post(g, i, amount, label) {
 	say(g, `${s.name} posts ${label} ${amt}${s.allIn ? ' (all in)' : ''}.`);
 }
 
-function draw(g) {
+export function draw(g) {
 	return g.hand.deck[g.hand.ptr++];
 }
 
@@ -249,39 +255,78 @@ export function startHand(g, opts = {}) {
 		Object.assign(s, handFields());
 		s.inHand = s.connected && !s.sittingOut && s.stack > 0;
 	}
-	const inHand = (s) => !!s && s.inHand;
-	const players = g.seats.filter(inHand).length;
-	g.button = nextSeat(g, g.button, inHand);
-	const sbSeat = players === 2 ? g.button : nextSeat(g, g.button, inHand);
-	const bbSeat = nextSeat(g, sbSeat, inHand);
 	g.handNo++;
 	g.hand = {
 		no: g.handNo,
 		deck: opts.deck ? opts.deck.slice() : newDeck(opts.rand),
 		ptr: 0,
 		board: [],
-		phase: 'preflop',
-		currentBet: g.bb,
-		minRaise: g.bb,
+		phase: '',
+		currentBet: 0,
+		minRaise: g.bb * g.mult,
 		toAct: -1,
-		sbSeat,
-		bbSeat,
 		showdown: false,
 		results: null,
 	};
-	say(g, `— Hand ${g.handNo} —`);
-	post(g, sbSeat, g.sb, 'small blind');
-	post(g, bbSeat, g.bb, 'big blind');
-	for (let round = 0; round < 2; round++) {
-		let i = g.button;
-		for (let k = 0; k < players; k++) {
-			i = nextSeat(g, i, inHand);
-			g.seats[i].hole.push(draw(g));
-		}
-	}
-	g.hand.toAct = bbSeat;
+	say(g, `— Hand ${g.handNo}${g.mult > 1 ? ' · Double Round' : ''} —`);
+	g.rules.deal(g); // posts the forced bets, deals, sets phase and toAct
 	advance(g);
 }
+
+const inHand = (s) => !!s && s.inHand;
+
+// ---------- Hold'em ----------
+
+const STREETS = { preflop: 'flop', flop: 'turn', turn: 'river' };
+
+export const HOLDEM = {
+	deal(g) {
+		const h = g.hand;
+		const players = g.seats.filter(inHand).length;
+		g.button = nextSeat(g, g.button, inHand);
+		h.sbSeat = players === 2 ? g.button : nextSeat(g, g.button, inHand);
+		h.bbSeat = nextSeat(g, h.sbSeat, inHand);
+		h.phase = 'preflop';
+		h.currentBet = g.bb * g.mult;
+		post(g, h.sbSeat, g.sb * g.mult, 'small blind');
+		post(g, h.bbSeat, g.bb * g.mult, 'big blind');
+		for (let round = 0; round < 2; round++) {
+			let i = g.button;
+			for (let k = 0; k < players; k++) {
+				i = nextSeat(g, i, inHand);
+				g.seats[i].hole.push(draw(g));
+			}
+		}
+		h.toAct = h.bbSeat;
+	},
+	// Deals the next street and says who acts first; false when betting is over.
+	nextStreet(g) {
+		const h = g.hand;
+		if (h.phase === 'river') return false;
+		h.phase = STREETS[h.phase];
+		draw(g); // burn
+		const count = h.phase === 'flop' ? 3 : 1;
+		for (let k = 0; k < count; k++) h.board.push(draw(g));
+		say(g, `${h.phase[0].toUpperCase() + h.phase.slice(1)}: ${h.board.map(cardName).join(' ')}`);
+		h.toAct = g.button;
+		return true;
+	},
+	// Everyone left is all in before the river: run out the board.
+	runOut(g) {
+		const h = g.hand;
+		while (h.board.length < 5) {
+			if (h.board.length === 0) {
+				draw(g);
+				h.board.push(draw(g), draw(g), draw(g));
+			} else {
+				draw(g);
+				h.board.push(draw(g));
+			}
+		}
+	},
+};
+
+// ---------- betting ----------
 
 export function legalMoves(g, i) {
 	const h = g.hand;
@@ -344,7 +389,7 @@ function applyMove(g, i, { move, amount }) {
 			const raiseBy = to - h.currentBet;
 			const verb = h.currentBet === 0 ? 'bets' : 'raises to';
 			if (raiseBy >= h.minRaise) {
-				h.minRaise = raiseBy;
+				h.minRaise = Math.max(raiseBy, g.bb * g.mult);
 				for (const o of g.seats) if (o && o !== s) o.acted = false;
 			}
 			h.currentBet = to;
@@ -362,9 +407,7 @@ export function act(g, i, move, amount) {
 	advance(g);
 }
 
-const STREETS = { preflop: 'flop', flop: 'turn', turn: 'river' };
-
-function advance(g) {
+export function advance(g) {
 	const h = g.hand;
 	for (let guard = 0; guard < 100; guard++) {
 		const live = g.seats.filter((s) => s && s.inHand && !s.folded);
@@ -386,14 +429,8 @@ function advance(g) {
 			s.acted = false;
 		}
 		h.currentBet = 0;
-		h.minRaise = g.bb;
-		if (h.phase === 'river') return finish(g);
-		h.phase = STREETS[h.phase];
-		draw(g); // burn
-		const count = h.phase === 'flop' ? 3 : 1;
-		for (let k = 0; k < count; k++) h.board.push(draw(g));
-		say(g, `${h.phase[0].toUpperCase() + h.phase.slice(1)}: ${h.board.map(cardName).join(' ')}`);
-		h.toAct = g.button;
+		h.minRaise = g.bb * g.mult;
+		if (!g.rules.nextStreet(g)) return finish(g);
 	}
 	throw new Error('advance() did not settle');
 }
@@ -434,16 +471,7 @@ function finish(g) {
 		results.push({ amount: pot, winners: [wi], hand: null });
 		say(g, `${w.name} wins ${pot}.`);
 	} else {
-		// All-in before the river: run out the board.
-		while (h.board.length < 5) {
-			if (h.board.length === 0) {
-				draw(g);
-				h.board.push(draw(g), draw(g), draw(g));
-			} else {
-				draw(g);
-				h.board.push(draw(g));
-			}
-		}
+		if (g.rules.runOut) g.rules.runOut(g);
 		for (const [s] of live) s.best = bestHand([...s.hole, ...h.board]);
 		h.showdown = true;
 		for (const [s] of live) say(g, `${s.name} shows ${s.hole.map(cardName).join(' ')}: ${s.best.name}.`);
@@ -473,6 +501,16 @@ function finish(g) {
 	}
 	h.results = results;
 	for (const s of g.seats) if (s) s.bet = 0;
+	if (g.stats) {
+		const amount = results.reduce((t, r) => t + r.amount, 0);
+		const names = [...new Set(results.flatMap((r) => r.winners))].map((i) => g.seats[i].name);
+		recordPot(g.stats, amount, names.join(' & '), g.rules.title);
+	}
+}
+
+// Night-long records kept by the room.
+export function recordPot(stats, amount, name, game) {
+	if (!stats.biggestPot || amount > stats.biggestPot.amount) stats.biggestPot = { amount, name, game };
 }
 
 export function totalChips(g) {
@@ -483,13 +521,17 @@ export function totalChips(g) {
 export function viewFor(g, viewer) {
 	const h = g.hand;
 	const reveal = (s, i) => i === viewer || (h && h.phase === 'done' && h.showdown && s.inHand && !s.folded);
+	// Face-up cards (Stud) are on show to everyone.
+	const shown = (s, i) => (reveal(s, i) ? s.hole.slice() : s.hole.map((c, k) => (s.up[k] ? c : null)));
 	const committed = g.seats.reduce((t, s) => t + (s ? s.total : 0), 0);
 	const onTable = g.seats.reduce((t, s) => t + (s ? s.bet : 0), 0);
 	return {
 		you: viewer,
+		variant: g.rules.name,
+		mult: g.mult,
 		button: g.button,
-		sb: g.sb,
-		bb: g.bb,
+		sb: g.sb * g.mult,
+		bb: g.bb * g.mult,
 		startStack: g.startStack,
 		handNo: g.handNo,
 		canDeal: canDeal(g),
@@ -503,7 +545,8 @@ export function viewFor(g, viewer) {
 				bet: s.bet,
 				folded: s.folded,
 				allIn: s.allIn,
-				hole: s.inHand ? (reveal(s, i) ? s.hole.slice() : s.hole.map(() => null)) : [],
+				hole: s.inHand ? shown(s, i) : [],
+				up: s.inHand ? s.up.slice() : [],
 				best: s.best && reveal(s, i) && h.showdown ? s.best.name : null,
 				bestCards: s.best && reveal(s, i) && h.showdown ? s.best.cards.slice() : null,
 			}),
@@ -514,8 +557,9 @@ export function viewFor(g, viewer) {
 			toAct: h.toAct,
 			pot: committed,
 			middle: committed - onTable,
-			sbSeat: h.sbSeat,
-			bbSeat: h.bbSeat,
+			sbSeat: h.sbSeat ?? -1,
+			bbSeat: h.bbSeat ?? -1,
+			bringIn: h.bringIn ?? -1,
 			showdown: h.showdown,
 			results: h.results,
 		},
@@ -526,26 +570,38 @@ export function viewFor(g, viewer) {
 
 // ---------- adapter used by room.js ----------
 
-export const pokerGame = {
-	name: 'poker',
-	title: "Texas Hold'em",
-	create: (room) => newGame({ seats: room.seats, log: room.log, startStack: room.startStack }),
-	live: handLive,
-	busy: (g, i) => handLive(g) && !!g.seats[i] && g.seats[i].inHand && !g.seats[i].folded,
-	enter: clearTable,
-	exit: clearTable,
-	leave: (g, i) => setConnected(g, i, false),
-	joined: (g, i) => Object.assign(g.seats[i], handFields()),
-	turnKey: (g) => (handLive(g) ? [g.handNo, g.hand.phase, g.hand.toAct, g.hand.currentBet].join(':') : null),
-	timeout(g) {
-		if (!handLive(g)) return;
-		const i = g.hand.toAct;
-		act(g, i, autoMoveFor(g, i).move);
-	},
-	canDeal,
-	deal: (g) => startHand(g),
-	autoDealReady: (g) => g.handNo > 0 && canDeal(g),
-	autoDealMs: 5000,
-	action: (g, i, msg) => act(g, i, String(msg.move), msg.amount),
-	viewFor,
-};
+// Chips this seat has in the pot right now.
+export const inPlay = (g, i) => (handLive(g) && g.seats[i] ? g.seats[i].total : 0);
+
+// One room adapter per variant; they differ only in the rules and the name.
+export function pokerAdapter(name, title, rules, opts = {}) {
+	return {
+		name,
+		title,
+		dealLabel: 'Deal',
+		create: (room) => newGame({ ...opts, rules, seats: room.seats, log: room.log, stats: room.stats, startStack: room.startStack }),
+		live: handLive,
+		busy: (g, i) => handLive(g) && !!g.seats[i] && g.seats[i].inHand && !g.seats[i].folded,
+		enter: clearTable,
+		exit: clearTable,
+		leave: (g, i) => setConnected(g, i, false),
+		joined: (g, i) => Object.assign(g.seats[i], handFields()),
+		inPlay,
+		turnKey: (g) => (handLive(g) ? [g.handNo, g.hand.phase, g.hand.toAct, g.hand.currentBet].join(':') : null),
+		timeout(g) {
+			if (!handLive(g)) return;
+			const i = g.hand.toAct;
+			act(g, i, autoMoveFor(g, i).move);
+		},
+		canDeal,
+		deal: (g) => startHand(g),
+		autoDealReady: (g) => g.handNo > 0 && canDeal(g),
+		autoDealMs: 5000,
+		action: (g, i, msg) => act(g, i, String(msg.move), msg.amount),
+		viewFor,
+	};
+}
+
+HOLDEM.name = 'holdem';
+HOLDEM.title = "Hold'em";
+export const pokerGame = pokerAdapter('poker', "Texas Hold'em", HOLDEM);
