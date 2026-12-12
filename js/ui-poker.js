@@ -3,13 +3,19 @@ import { $, el, fmt, cardEl, seatOrder } from './ui.js';
 
 let actionsKey = '';
 
+const cashOf = (v, i) => {
+	const p = v.players && v.players[i];
+	const loaned = p ? p.loaned : 0;
+	return [v.seats[i].stack - loaned, loaned];
+};
+
 // ctx: { isHost, turnEnds, act(move, amount), removeSeat(i) }
 export function renderPoker(v, ctx) {
 	const h = v.hand;
 	const done = h && h.phase === 'done';
 	const stud = v.variant === 'stud';
 	$('info').textContent = stud
-		? `Seven Card Stud · Ante ${5 * v.mult}, bring-in ${v.sb}${v.handNo ? ` · Hand ${v.handNo}` : ''}`
+		? `Seven Card Stud · Ante 5, bring-in ${v.sb}${v.handNo ? ` · Hand ${v.handNo}` : ''}`
 		: `Hold'em · Blinds ${v.sb}/${v.bb}${v.handNo ? ` · Hand ${v.handNo}` : ''}`;
 	$('poker-table').classList.toggle('stud', stud);
 
@@ -18,7 +24,7 @@ export function renderPoker(v, ctx) {
 	if (done && h.results) {
 		for (const r of h.results) for (const w of r.winners) winners.add(w);
 		if (h.showdown) {
-			for (const w of h.results[0].winners) for (const c of v.seats[w].bestCards || []) hiCards.add(c);
+			for (const w of h.results[0].winners) for (const c of (v.seats[w] && v.seats[w].bestCards) || []) hiCards.add(c);
 		}
 	}
 
@@ -32,13 +38,13 @@ export function renderPoker(v, ctx) {
 	result.replaceChildren();
 	if (done && h.results) {
 		for (const r of h.results) {
-			const names = r.winners.map((i) => v.seats[i].name).join(' & ');
+			const names = r.winners.map((i) => (v.seats[i] ? v.seats[i].name : v.players[i] ? v.players[i].name : 'Someone')).join(' & ');
 			const verb = r.winners.length > 1 ? 'split' : 'wins';
 			result.append(el('div', '', `${names} ${verb} ${fmt(r.amount)}${r.hand ? ` · ${r.hand}` : ''}`));
 		}
 	} else if (!h) {
 		const players = v.seats.filter(Boolean).length;
-		result.append(el('div', 'wait', players < 2 ? 'Waiting for players… share the invite link.' : ctx.isHost ? 'Press Deal when everyone is here.' : 'Waiting for the host to deal.'));
+		result.append(el('div', 'wait', players < 2 ? 'Waiting for players to sit down…' : 'Waiting for the dealer.'));
 	}
 
 	// Seats around the oval with you at the bottom
@@ -69,13 +75,17 @@ export function renderPoker(v, ctx) {
 		seat.append(cards);
 
 		const plate = el('div', 'plate');
-		plate.append(el('span', 'name', s.name + (i === v.you ? ' (you)' : '')), el('span', 'stack', fmt(s.stack)));
-		if (!stud && i === v.button) plate.append(el('span', 'dealer', 'D'));
+		const [cash, loaned] = cashOf(v, i);
+		const money = el('span', 'stack', `💵 ${fmt(cash)}`);
+		if (loaned) money.append(el('span', 'loan', ` 💸 ${fmt(loaned)}`));
+		plate.append(el('span', 'name', s.name + (i === v.you ? ' (you)' : '')), money);
+		if (!stud && i === v.button) plate.append(Object.assign(el('span', 'dealer', 'D'), { title: 'The button: acts last' }));
+		if (v.table && i === v.table.dealer) plate.append(Object.assign(el('span', 'deal-chip', 'Deal'), { title: 'Holds the dealer chip: presses Deal' }));
 		seat.append(plate);
 
 		let tag = '';
 		if (!s.connected) tag = 'Away';
-		else if (s.sittingOut) tag = 'Sitting out';
+		else if (v.table && v.table.leavingAll.includes(i) && !(h && !done && s.inHand)) tag = 'Leaving';
 		else if (s.allIn && s.inHand && !s.folded) tag = 'All in';
 		else if (s.folded) tag = 'Folded';
 		else if (s.stack === 0 && !s.inHand) tag = 'Out of chips';
@@ -109,13 +119,14 @@ function renderActions(v, ctx) {
 	const box = $('actions');
 	const L = v.legal;
 	const h = v.hand;
-	const key = JSON.stringify(['poker', L, v.handNo]);
+	const key = JSON.stringify(['poker', L, v.handNo, v.watching]);
 	if (key === actionsKey && L) return; // keep the slider where the player left it
 	actionsKey = key;
 	box.replaceChildren();
 	box.classList.toggle('mine', !!L);
 	if (!L) {
-		if (h && h.phase !== 'done' && h.toAct >= 0) {
+		if (v.watching) box.append(el('div', 'waiting', 'Watching from the rail. Face-down cards stay hidden.'));
+		else if (h && h.phase !== 'done' && h.toAct >= 0) {
 			const who = v.seats[h.toAct];
 			box.append(el('div', 'waiting', who ? `${who.name} to act…` : ''));
 		}

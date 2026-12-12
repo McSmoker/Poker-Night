@@ -1,6 +1,7 @@
 // Computer players for testing. A bot sees only what a player in its seat would see (the same
 // view the host sends to a browser) and answers with the same messages a player sends.
-// No DOM, no network.
+// Bots wander: they pick a table, move on when it gets too small, and leave when they're broke
+// or after a big win. One the host placed stays put until it's broke. No DOM, no network.
 import { bestHand, compareScore } from './poker.js';
 
 export const BOT_NAMES = ['Bot Ada', 'Bot Max', 'Bot Ivy', 'Bot Rex', 'Bot Zoe', 'Bot Gus', 'Bot Pip'];
@@ -97,6 +98,7 @@ function money(v, rnd, mem, now) {
 	const b = v.bank;
 	if (!b || !b.me) return null;
 	const me = b.me;
+	if (me.broke && v.at) return null; // the broke menu is at the Bank window: leave the table first
 	if (me.broke) {
 		const offers = b.offers.filter((o) => o.to === v.you).sort((x, y) => x.owed / x.amount - y.owed / y.amount);
 		if (offers.length && offers[0].owed / offers[0].amount < 1 + b.rate) return { t: 'accept', id: offers[0].id };
@@ -124,11 +126,69 @@ function money(v, rnd, mem, now) {
 	return null;
 }
 
+// Whether to get up from the table. mem.placed: the host sat it there.
+function getUp(v, rnd, mem, now) {
+	const t = v.table;
+	if (!v.at || !t || t.leaving) return null;
+	const me = v.players[v.you];
+	if (v.bank && v.bank.me && v.bank.me.broke) return { t: 'leave' };
+	if (mem.placed || t.duel) return null;
+	if (mem.sitWith != null && me.stack - mem.sitWith >= v.startStack) {
+		mem.restUntil = now + 30000; // a big win: take it for a walk
+		return { t: 'leave' };
+	}
+	if (t.seated.length < 2) {
+		if (mem.aloneSince == null) mem.aloneSince = now;
+		if (now - mem.aloneSince > 15000) return { t: 'leave' };
+	} else mem.aloneSince = null;
+	return null;
+}
+
+// On the floor with chips: walk to the busiest table with a free seat.
+function findTable(v, rnd, mem, now) {
+	const me = v.players[v.you];
+	if (v.at || v.lastCall || me.jailMs || me.stack <= 0) return null;
+	if (mem.restUntil && now < mem.restUntil) return null;
+	if (mem.floorSince == null) mem.floorSince = now;
+	if (now - mem.floorSince < 2000) return null; // walking over
+	const open = v.tables.filter((t) => !t.duel && t.seated.length < t.max && (t.game !== 'dice' || me.stack >= 20));
+	if (!open.length) return null;
+	// People draw bots; a game of three or four is best; a crowded table less so.
+	const score = (t) => t.seated.filter((i) => v.players[i] && !v.players[i].bot).length * 3 + Math.min(t.seated.length, 3) - 2 * Math.max(0, t.seated.length - 3) + rnd() * 2;
+	const pick = open.sort((a, b) => score(b) - score(a))[0];
+	mem.floorSince = null;
+	mem.aloneSince = null;
+	mem.sitWith = me.stack;
+	return { t: 'sit', table: pick.id };
+}
+
+// Holding the dealer chip: deal the first hand, and every hand while autodeal is off.
+function dealer(v, mem, now) {
+	const t = v.table;
+	if (!t || !t.canDeal || (t.autoDeal && (v.handNo || v.roundNo))) {
+		mem.dealAt = null;
+		return null;
+	}
+	if (mem.dealAt == null) mem.dealAt = now + 2500;
+	if (now < mem.dealAt) return null;
+	mem.dealAt = null;
+	return { t: 'deal' };
+}
+
 // The bot's next message, or null to wait.
 export function decide(v, { rnd = Math.random, mem = {}, now = Date.now() } = {}) {
 	if (v.ended) return null;
+	const c = (v.challenges || []).find((x) => x.to === v.you);
+	if (c) return { t: 'answer', id: c.id, yes: v.players[v.you].stack >= 200 && rnd() < 0.6 };
+	const up = getUp(v, rnd, mem, now);
+	if (up) return up;
 	const m = money(v, rnd, mem, now);
 	if (m) return m;
-	const move = v.game === 'dice' ? dice(v, rnd) : poker(v, rnd);
-	return move && { t: 'game', game: v.game, ...move };
+	const d = dealer(v, mem, now);
+	if (d) return d;
+	if (v.at) {
+		const move = v.game === 'dice' ? dice(v, rnd) : poker(v, rnd);
+		return move && { t: 'game', table: v.at, ...move };
+	}
+	return findTable(v, rnd, mem, now);
 }
