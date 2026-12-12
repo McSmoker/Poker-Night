@@ -27,7 +27,7 @@
 			</section>
 			<section class="choice" id="host-box">
 				<h2>Host a room</h2>
-				<p class="hint">You deal and pick the game. Keep your tab open: closing it ends the night.</p>
+				<p class="hint">You run the room from your tab. Keep it open: closing it ends the night.</p>
 				<button id="host">Host a room</button>
 			</section>
 		</div>
@@ -36,54 +36,89 @@
 
 	<main id="game" class="game" hidden>
 		<header class="topbar">
-			<div class="room">Room <b id="room-code"></b> <button id="copy-link" class="small">Copy invite link</button></div>
-			<nav class="games" id="games" aria-label="Games"></nav>
-			<div class="info" id="info"></div>
+			<div class="room">Room <b id="room-code"></b></div>
+			<button id="leave-table" class="small" hidden>← Leave table</button>
+			<span id="where" class="where">On the floor</span>
+			<span class="me">
+				<span id="my-cash" title="Your cash"></span>
+				<span id="my-loan" title="Borrowed cash" hidden></span>
+				<button id="host-btn" class="small" hidden aria-expanded="false" aria-controls="drawer">Host panel</button>
+			</span>
 		</header>
 		<div class="banner" id="banner" hidden></div>
 
-		<div class="table-wrap" id="poker-table" hidden>
-			<div class="table">
-				<div class="felt"></div>
-				<div class="center">
-					<div class="board" id="p-board"></div>
-					<div class="pot" id="p-pot"></div>
-					<div class="result" id="p-result"></div>
-				</div>
-				<div id="p-seats"></div>
-			</div>
-		</div>
-
-		<div class="dice-wrap" id="dice-table" hidden>
-			<div class="dice-felt">
-				<p class="dice-who" id="d-who"></p>
-				<p class="dice-now" id="d-now"></p>
-				<div class="dice-pair" id="d-dice" aria-hidden="true"></div>
-				<div class="dice-outcomes" id="d-outcomes"></div>
-				<div class="dice-timer timer" id="d-timer" hidden><i></i></div>
-			</div>
-			<div class="dice-side">
-				<section class="dice-bets">
-					<h2>On the table</h2>
-					<ul id="d-bets"></ul>
+		<section id="floor-view" aria-label="The casino floor">
+			<div class="floor" id="floor"></div>
+			<div class="floor-side">
+				<section class="panel-box" aria-labelledby="tables-h">
+					<h2 id="tables-h">Tables</h2>
+					<ul class="table-list" id="table-list"></ul>
 				</section>
-				<ul class="dice-seats" id="d-seats"></ul>
+				<section class="panel-box" aria-labelledby="people-h">
+					<h2 id="people-h">Who's here</h2>
+					<div id="challenge-box"></div>
+					<ul class="people" id="people"></ul>
+				</section>
+				<section class="panel-box standings" aria-labelledby="standings-h">
+					<h2 id="standings-h">Standings</h2>
+					<ol id="standings"></ol>
+					<p class="records" id="records"></p>
+				</section>
 			</div>
-		</div>
-
-		<section class="actions" id="actions"></section>
-		<section class="bank" id="bank" aria-label="Loans, debts and crime" hidden></section>
-		<section class="controls" id="controls"></section>
-		<section class="standings" aria-labelledby="standings-h">
-			<h2 id="standings-h">Standings</h2>
-			<ol id="standings"></ol>
-			<p class="records" id="records"></p>
 		</section>
-		<details class="log">
-			<summary>Table log</summary>
-			<ol id="log"></ol>
-		</details>
+
+		<section id="table-view" hidden>
+			<p class="info" id="info"></p>
+			<div class="table-wrap" id="poker-table" hidden>
+				<div class="table">
+					<div class="felt"></div>
+					<div class="center">
+						<div class="board" id="p-board"></div>
+						<div class="pot" id="p-pot"></div>
+						<div class="result" id="p-result"></div>
+						<div class="deal-box" id="p-deal"></div>
+					</div>
+					<div id="p-seats"></div>
+				</div>
+			</div>
+
+			<div class="dice-wrap" id="dice-table" hidden>
+				<div class="dice-felt">
+					<p class="dice-who" id="d-who"></p>
+					<p class="dice-now" id="d-now"></p>
+					<div class="dice-pair" id="d-dice" aria-hidden="true"></div>
+					<div class="dice-outcomes" id="d-outcomes"></div>
+					<div class="dice-timer timer" id="d-timer" hidden><i></i></div>
+					<div class="deal-box" id="d-deal"></div>
+				</div>
+				<div class="dice-side">
+					<section class="dice-bets">
+						<h2>On the table</h2>
+						<ul id="d-bets"></ul>
+					</section>
+					<ul class="dice-seats" id="d-seats"></ul>
+				</div>
+			</div>
+
+			<section class="actions" id="actions"></section>
+			<p class="rail-line" id="rail-line"></p>
+			<p class="strip" id="strip"></p>
+		</section>
+
+		<section class="bank" id="bank" aria-label="Loans, debts and crime" hidden></section>
 	</main>
+
+	<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-h">
+		<h2 id="drawer-h">Host panel</h2>
+		<p class="hint">Only you see this. It runs the room for everyone.</p>
+		<label class="field"><span>Add a bot to</span><select id="bot-table"></select></label>
+		<div class="row"><button id="add-bot">Add a bot</button><button id="remove-bots">Remove bots</button></div>
+		<label class="field"><span>Debt cut per debt</span><select id="cut"></select></label>
+		<button id="copy-link">Copy invite link</button>
+		<button id="end-night" class="danger">End the night</button>
+		<p class="hint" id="end-note">Every table plays one more hand, then everyone sees the final standings on the floor.</p>
+		<button id="close-drawer" class="small">Close</button>
+	</aside>
 
 	<div id="overlay" class="overlay" hidden>
 		<div class="panel">
