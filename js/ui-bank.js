@@ -41,7 +41,8 @@ function button(text, cls, onClick, disabled = false) {
 
 function brokeMenu(v, send) {
 	const b = v.bank;
-	const out = [el('h2', '', "You're out of chips")];
+	if (v.at) return [card("You're out of cash", el('p', 'hint', 'Leave the table and walk to the Bank window on the floor to borrow, gamble or try crime.'))];
+	const out = [el('h2', '', 'The Bank window')];
 	const max = b.bankMax;
 
 	// Bank loan and bank gamble share one amount.
@@ -76,7 +77,7 @@ function brokeMenu(v, send) {
 		const offers = b.offers.filter((o) => o.to === v.you);
 		const list = el('ul', 'offers');
 		for (const o of offers) {
-			const who = v.seats[o.from] ? v.seats[o.from].name : 'Someone';
+			const who = v.players[o.from] ? v.players[o.from].name : 'Someone';
 			const terms = o.kind === 'gamble' ? `as a gamble: pay back ${fmt(o.owed)} before you lose ${fmt(o.window)}` : `at ${pct(o.rate)}: you owe ${fmt(o.owed)}`;
 			const li = el('li', '');
 			li.append(el('span', '', `${who}: ${fmt(o.amount)} ${terms}`), button('Take it', 'primary small', () => send({ t: 'accept', id: o.id })));
@@ -115,8 +116,8 @@ function requests(v, send) {
 	const out = [];
 	if (b.me.broke) return out;
 	for (const r of b.requests) {
-		if (r.seat === v.you || !v.seats[r.seat]) continue;
-		const name = v.seats[r.seat].name;
+		if (r.seat === v.you || !v.players[r.seat]) continue;
+		const name = v.players[r.seat].name;
 		const mine = b.offers.find((o) => o.from === v.you && o.to === r.seat);
 		const maxLend = b.me.cash - 1;
 		const kids = [el('p', 'hint', `The bank would charge ${pct(b.rate)}: ${fmt(Math.ceil(r.amount * (1 + b.rate)))} back on ${fmt(r.amount)}.`)];
@@ -167,7 +168,7 @@ export function renderBank(v, send) {
 	const mine = b.seats[v.you] || { debts: [] };
 	const myOffers = b.offers.filter((o) => o.from === v.you).map((o) => [o.id, o.to]);
 	const key = JSON.stringify([
-		b.me.broke, b.me.asking, b.me.loan, b.me.cash, b.me.busy, mine.debts, mine.jailMs > 0, b.me.owedTo,
+		!!v.at, b.me.broke, b.me.asking, b.me.loan, b.me.cash, b.me.busy, mine.debts, mine.jailMs > 0, b.me.owedTo,
 		b.requests, myOffers, b.offers.filter((o) => o.to === v.you), b.bankMax,
 	]);
 	jailEnds = mine.jailMs ? Date.now() + mine.jailMs : 0;

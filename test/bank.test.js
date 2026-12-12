@@ -185,10 +185,11 @@ test('crime: chips, or jail for 1 to 5 minutes', () => {
 test('a real hand: the loan burns with the loss, and the room settles at the next deal', () => {
 	const r = room([0, 2000, 2000]);
 	B.bankLoan(r, 0, 1000);
-	R.deal(r);
-	const g = r.games.poker;
-	while (P.handLive(g)) R.action(r, g.hand.toAct, { game: 'poker', move: g.hand.toAct === 0 ? 'fold' : P.legalMoves(g, g.hand.toAct).check ? 'check' : 'call' });
-	R.settle(r);
+	for (const i of [0, 1, 2]) R.sit(r, i, 'poker');
+	R.deal(r, 'poker');
+	const g = R.table(r, 'poker').g;
+	while (P.handLive(g)) R.action(r, g.hand.toAct, { move: g.hand.toAct === 0 ? 'fold' : P.legalMoves(g, g.hand.toAct).check ? 'check' : 'call' });
+	R.tidy(r);
 	eq(B.loaned(r.seats[0]), r.seats[0].stack, 'still all loaned chips');
 	ok(r.seats[0].stack <= 1000);
 });
@@ -198,12 +199,15 @@ test('random friend loans keep every chip, and loaned chips never exceed the sta
 	const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
 	const rand = (n) => Math.floor(rnd() * n);
 	const r = R.newRoom({ rand });
-	for (let i = 0; i < 4; i++) R.addPlayer(r, 'id' + i, 'P' + i);
-	const g = r.games.poker;
+	for (let i = 0; i < 4; i++) {
+		R.addPlayer(r, 'id' + i, 'P' + i);
+		R.sit(r, i, 'poker');
+	}
+	const g = R.table(r, 'poker').g;
 	let loans = 0;
 	const total = () => r.seats.reduce((t, s) => t + (s ? s.stack : 0), 0);
 	for (let h = 0; h < 300; h++) {
-		R.settle(r);
+		R.tidy(r);
 		for (let i = 0; i < 4; i++) {
 			if (!B.broke(r, i)) continue;
 			const lender = [0, 1, 2, 3].filter((j) => j !== i).sort((a, b) => B.cash(r.seats[b]) - B.cash(r.seats[a]))[0];
@@ -214,18 +218,18 @@ test('random friend loans keep every chip, and loaned chips never exceed the sta
 			B.acceptOffer(r, i, B.makeOffer(r, lender, i, rnd() < 0.5 ? { amount, rate: rand(100) / 100 } : { amount, gamble: rand(3) }));
 		}
 		if (!P.canDeal(g)) break;
-		R.deal(r);
+		R.deal(r, 'poker');
 		let steps = 0;
 		while (P.handLive(g)) {
 			const i = g.hand.toAct;
 			const L = P.legalMoves(g, i);
 			const x = rnd();
-			if (L.raise && x < 0.25) R.action(r, i, { game: 'poker', move: 'raise', amount: L.raise.min + rand(L.raise.max - L.raise.min + 1) });
-			else if (x < 0.4 && !L.check) R.action(r, i, { game: 'poker', move: 'fold' });
-			else R.action(r, i, { game: 'poker', move: L.check ? 'check' : 'call' });
+			if (L.raise && x < 0.25) R.action(r, i, { move: 'raise', amount: L.raise.min + rand(L.raise.max - L.raise.min + 1) });
+			else if (x < 0.4 && !L.check) R.action(r, i, { move: 'fold' });
+			else R.action(r, i, { move: L.check ? 'check' : 'call' });
 			ok(++steps < 500);
 		}
-		R.settle(r);
+		R.tidy(r);
 		eq(total(), 4000, `chips conserved (hand ${h})`);
 		for (const s of r.seats.filter(Boolean)) {
 			ok(s.stack >= 0 && B.loaned(s) <= s.stack, 'loaned within the stack');
