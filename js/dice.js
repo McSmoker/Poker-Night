@@ -279,18 +279,18 @@ export const diceGame = {
 	name: 'dice',
 	title: 'Street Dice',
 	dealLabel: 'New round',
-	create: (room) => newDice({ seats: room.seats, log: room.log, stats: room.stats }),
+	create: (room) => newDice({ seats: Array(room.seats.length).fill(null), stats: room.stats }),
 	live: roundLive,
 	busy: (g, i) => roundLive(g) && (i === g.r.shooter || !!g.r.fades[i]),
-	enter(g) {
-		g.r = null;
-	},
-	exit(g) {
-		g.r = null;
-	},
 	leave,
-	// Sitting out mid-roll is fine: the shooter can still finish the round.
-	sittingOut: (g, i) => !(roundLive(g) && g.r.phase === 'roll') && leave(g, i),
+	// Stood up from the table: a fader who hasn't bet yet counts as passing.
+	removed(g, i) {
+		const r = g.r;
+		if (roundLive(g) && r.phase === 'fade' && r.faders.includes(i) && !r.acted.includes(i)) {
+			r.acted.push(i);
+			maybeClose(g);
+		}
+	},
 	inPlay,
 	// Dice are always on a clock so the round keeps moving.
 	turnKey: (g) => (roundLive(g) ? [g.r.no, g.r.phase, g.r.rolls.length].join(':') : null),

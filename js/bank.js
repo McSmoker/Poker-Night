@@ -13,7 +13,7 @@
 //
 // Wins and losses are counted per hand (or dice round): `markRound` notes every stack when a
 // hand starts and `settleRound` compares when it's over. Getting your own bet back is not a win.
-import { active } from './room.js';
+import { inPlay, busy as seatBusy, inLiveHand } from './room.js';
 import { randInt } from './poker.js';
 
 export const SETTINGS = {
@@ -48,8 +48,7 @@ export const loaned = (s) => (s && s.loan ? s.loan.left : 0);
 export const cash = (s) => (s ? s.stack - loaned(s) : 0);
 const seatByName = (room, name) => room.seats.findIndex((s) => s && s.name === name);
 const lenderName = (to) => (to === 'bank' ? 'the bank' : to);
-const isLive = (room) => { const { G, g } = active(room); return G.live(g); };
-const busy = (room, i) => { const { G, g } = active(room); return G.busy(g, i); };
+const busy = (room, i) => seatBusy(room, i);
 export const jailed = (s, now) => !!s && (s.jailUntil || 0) > now;
 
 // Moves chips in or out of a stack outside the game, so they don't count as a win or a loss.
@@ -61,8 +60,7 @@ function move(room, i, n) {
 
 // Chips everyone has that are their own: stacks and what's in play, without loaned chips.
 export function circulation(room) {
-	const { G, g } = active(room);
-	return room.seats.reduce((t, s, i) => t + (s ? s.stack + (G.inPlay ? G.inPlay(g, i) : 0) - loaned(s) : 0), 0);
+	return room.seats.reduce((t, s, i) => t + (s ? s.stack + inPlay(room, i) - loaned(s) : 0), 0);
 }
 
 export const bankMax = (room) => Math.floor(circulation(room) * room.bank.settings.bankShare);
@@ -244,18 +242,21 @@ export function nextRelease(room, now = Date.now()) {
 
 // ---------- hands ----------
 
-export function markRound(room) {
-	for (const s of room.seats) if (s) s.mark = s.stack;
+// Notes the stacks of the seats dealt in (all of them if `seats` is left out).
+export function markRound(room, seats) {
+	for (const i of seats ?? room.seats.keys()) if (room.seats[i]) room.seats[i].mark = room.seats[i].stack;
 }
 
-// Once a hand is over: losses use up loaned chips, wins pay debts, loans come due.
+// Once a seat's hand is over: losses use up loaned chips, wins pay debts, loans come due.
+// Seats whose table still has a hand going wait for it.
 export function settleRound(room) {
-	if (isLive(room) || !room.seats.some((s) => s && s.mark != null)) return;
-	const deltas = room.seats.map((s) => (s && s.mark != null ? s.stack - s.mark : 0));
-	for (const s of room.seats) if (s) delete s.mark;
+	const done = room.seats.map((s, i) => !!s && s.mark != null && !inLiveHand(room, i));
+	if (!done.some(Boolean)) return;
+	const deltas = room.seats.map((s, i) => (done[i] ? s.stack - s.mark : 0));
+	room.seats.forEach((s, i) => done[i] && delete s.mark);
 	const st = room.bank.settings;
 	room.seats.forEach((s, i) => {
-		if (!s) return;
+		if (!done[i]) return;
 		const d = deltas[i];
 		if (d > 0) garnish(room, i, d);
 		const L = s.loan;

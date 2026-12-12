@@ -573,17 +573,18 @@ export function viewFor(g, viewer) {
 // Chips this seat has in the pot right now.
 export const inPlay = (g, i) => (handLive(g) && g.seats[i] ? g.seats[i].total : 0);
 
-// One room adapter per variant; they differ only in the rules and the name.
+// One room adapter per variant; they differ only in the rules and the name. Each table gets its
+// own seats array, indexed like the room's: room.js puts a player object in it when they sit down.
 export function pokerAdapter(name, title, rules, opts = {}) {
 	return {
 		name,
 		title,
 		dealLabel: 'Deal',
-		create: (room) => newGame({ ...opts, rules, seats: room.seats, log: room.log, stats: room.stats, startStack: room.startStack }),
+		create: (room) => newGame({ ...opts, rules, seats: Array(room.seats.length).fill(null), stats: room.stats, startStack: room.startStack }),
 		live: handLive,
 		busy: (g, i) => handLive(g) && !!g.seats[i] && g.seats[i].inHand && !g.seats[i].folded,
-		enter: clearTable,
-		exit: clearTable,
+		// Dealt in, folded or not: their chips are in the pot until the hand is over.
+		dealtIn: (g, i) => handLive(g) && !!g.seats[i] && g.seats[i].inHand,
 		leave: (g, i) => setConnected(g, i, false),
 		joined: (g, i) => Object.assign(g.seats[i], handFields()),
 		inPlay,
