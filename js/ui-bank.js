@@ -1,0 +1,207 @@
+// Back to the Table: the broke menu, your loan and debts, and other players' requests.
+import { $, el, fmt } from './ui.js';
+
+const pct = (x) => Math.round(x * 100) + '%';
+const vals = {}; // what's typed in, kept across redraws
+let shape = '';
+let jailEnds = 0;
+
+function num(id, value, min, max, step = 10) {
+	const box = el('div', 'amount');
+	const range = el('input');
+	Object.assign(range, { type: 'range', min, max, step, id: id + '-r' });
+	const n = el('input', 'num');
+	Object.assign(n, { type: 'number', min, max, id, inputMode: 'numeric' });
+	const v = Math.max(min, Math.min(max, vals[id] ?? value));
+	range.value = n.value = v;
+	vals[id] = v;
+	const set = (x) => {
+		vals[id] = x;
+		range.value = n.value = x;
+		box.dispatchEvent(new Event('amount'));
+	};
+	range.addEventListener('input', () => set(Number(range.value)));
+	n.addEventListener('input', () => set(Math.max(min, Math.min(max, Math.floor(Number(n.value) || min)))));
+	box.append(range, n);
+	return box;
+}
+
+function card(title, ...kids) {
+	const c = el('div', 'bank-card');
+	c.append(el('h3', '', title), ...kids);
+	return c;
+}
+
+function button(text, cls, onClick, disabled = false) {
+	const b = el('button', cls, text);
+	b.disabled = disabled;
+	b.addEventListener('click', onClick);
+	return b;
+}
+
+function brokeMenu(v, send) {
+	const b = v.bank;
+	const out = [el('h2', '', "You're out of chips")];
+	const max = b.bankMax;
+
+	// Bank loan and bank gamble share one amount.
+	if (max >= 1) {
+		const owe = el('p', 'hint');
+		const amt = num('bank-amt', Math.min(500, max), Math.min(10, max), max, max >= 10 ? 10 : 1);
+		const tiers = el('div', 'tiers');
+		const draw = () => {
+			const a = vals['bank-amt'];
+			owe.textContent = `You owe ${fmt(Math.ceil(a * (1 + b.rate)))} (${pct(b.rate)} interest). It's due when the borrowed chips are gone.`;
+			tiers.replaceChildren(
+				...b.tiers.map((t, i) => {
+					const part = Math.ceil(a * t);
+					return button(`Pay back ${fmt(part)} before you lose ${fmt(part)}`, 'tier', () => send({ t: 'gamble', amount: a, tier: i }));
+				}),
+			);
+		};
+		amt.addEventListener('amount', draw);
+		draw();
+		out.push(
+			card('Borrow from the bank', amt, owe, button('Borrow', 'primary', () => send({ t: 'bank', amount: vals['bank-amt'] }))),
+			card(
+				'Gamble with the bank',
+				el('p', 'hint', `Same amount. Get your cash up to a part of it before you've lost that much, and that's all you pay back. Miss it and you owe ${b.penalty}× the loan.`),
+				tiers,
+			),
+		);
+	} else out.push(card('Borrow from the bank', el('p', 'hint', "There's no cash at the table for the bank to lend against.")));
+
+	// Ask the table.
+	if (b.me.asking) {
+		const offers = b.offers.filter((o) => o.to === v.you);
+		const list = el('ul', 'offers');
+		for (const o of offers) {
+			const who = v.seats[o.from] ? v.seats[o.from].name : 'Someone';
+			const terms = o.kind === 'gamble' ? `as a gamble: pay back ${fmt(o.owed)} before you lose ${fmt(o.window)}` : `at ${pct(o.rate)}: you owe ${fmt(o.owed)}`;
+			const li = el('li', '');
+			li.append(el('span', '', `${who}: ${fmt(o.amount)} ${terms}`), button('Take it', 'primary small', () => send({ t: 'accept', id: o.id })));
+			list.append(li);
+		}
+		if (!offers.length) list.append(el('li', 'hint', 'No offers yet.'));
+		out.push(card(`You asked the table for ${fmt(b.me.asking)}`, list, button('Stop asking', 'small', () => send({ t: 'unask' }))));
+	} else {
+		const amt = num('ask-amt', 500, 10, 10000);
+		out.push(card('Ask the table', el('p', 'hint', 'Friends can offer you a loan or a gamble on their own terms.'), amt, button('Ask', '', () => send({ t: 'ask', amount: vals['ask-amt'] }))));
+	}
+
+	out.push(
+		card(
+			'Try crime',
+			el('p', 'hint', `${pct(b.crimeOdds)} chance of ${fmt(b.crimeMin)} to ${fmt(b.crimeMax)} chips. Otherwise 1 to 5 minutes in jail.`),
+			button('Try crime', 'crime', () => send({ t: 'crime' })),
+		),
+	);
+	return out;
+}
+
+function myLoan(v, send) {
+	const b = v.bank;
+	const L = b.me.loan;
+	const lines = [el('p', '', `Borrowed chips left: ${fmt(L.left)} of ${fmt(L.amount)} · your own cash: ${fmt(b.me.cash)} · you owe ${fmt(L.owed)}`)];
+	if (L.kind === 'gamble') lines.push(el('p', 'hint', `Gamble: get ${fmt(L.owed)} in cash before you've lost ${fmt(L.window)} (lost so far: ${fmt(L.spent)}). Miss it and you owe ${fmt(L.amount * b.penalty)}.`));
+	else lines.push(el('p', 'hint', "Losses come out of the borrowed chips first. When they're gone, the loan is paid from your cash, and what's missing becomes a debt."));
+	const pay = button(L.kind === 'gamble' ? 'Pay it off in full' : `Pay ${fmt(Math.min(b.me.cash, L.owed))}`, '', () => send({ t: 'pay' }), !b.me.cash || b.me.busy);
+	if (L.kind === 'gamble') pay.hidden = true; // a gamble is paid automatically when you have the cash
+	return [card(`Your loan from ${L.from}`, ...lines, pay)];
+}
+
+function requests(v, send) {
+	const b = v.bank;
+	const out = [];
+	if (b.me.broke) return out;
+	for (const r of b.requests) {
+		if (r.seat === v.you || !v.seats[r.seat]) continue;
+		const name = v.seats[r.seat].name;
+		const mine = b.offers.find((o) => o.from === v.you && o.to === r.seat);
+		const maxLend = b.me.cash - 1;
+		const kids = [el('p', 'hint', `The bank would charge ${pct(b.rate)}: ${fmt(Math.ceil(r.amount * (1 + b.rate)))} back on ${fmt(r.amount)}.`)];
+		if (mine) {
+			const terms = mine.kind === 'gamble' ? `a gamble (they pay back ${fmt(mine.owed)})` : `at ${pct(mine.rate)}`;
+			kids.push(el('p', '', `Your offer: ${fmt(mine.amount)} ${terms}.`), button('Withdraw', 'small', () => send({ t: 'withdraw', id: mine.id })));
+		} else if (maxLend < 1) kids.push(el('p', 'hint', 'You need cash of your own to lend.'));
+		else {
+			const id = 'lend-' + r.seat;
+			const amt = num(id, Math.min(r.amount, maxLend), 1, maxLend, 1);
+			const kind = el('select');
+			kind.id = id + '-kind';
+			kind.append(new Option('Loan at a rate', 'loan'), ...b.tiers.map((t, i) => new Option(`Gamble: they pay back ${pct(t)}`, 'g' + i)));
+			kind.value = vals[kind.id] ?? 'loan';
+			const rate = el('input', 'num');
+			Object.assign(rate, { type: 'number', min: 0, max: b.maxRate * 100, step: 5, id: id + '-rate' });
+			rate.value = vals[rate.id] ?? 25;
+			const rateBox = el('label', 'rate');
+			rateBox.append(rate, el('span', '', '% interest'));
+			const sync = () => {
+				vals[kind.id] = kind.value;
+				vals[rate.id] = rate.value;
+				rateBox.hidden = kind.value !== 'loan';
+			};
+			kind.addEventListener('change', sync);
+			rate.addEventListener('input', sync);
+			sync();
+			const go = button('Offer', 'primary', () => {
+				const terms = kind.value === 'loan' ? { rate: Number(rate.value) / 100 } : { gamble: Number(kind.value.slice(1)) };
+				send({ t: 'offer', to: r.seat, amount: vals[id], ...terms });
+			});
+			const row = el('div', 'offer-row');
+			row.append(kind, rateBox, go);
+			kids.push(amt, row);
+		}
+		out.push(card(`${name} asks the table for ${fmt(r.amount)}`, ...kids));
+	}
+	return out;
+}
+
+export function renderBank(v, send) {
+	const box = $('bank');
+	const b = v.bank;
+	if (!b || !b.me) {
+		box.hidden = true;
+		return;
+	}
+	const mine = b.seats[v.you] || { debts: [] };
+	const myOffers = b.offers.filter((o) => o.from === v.you).map((o) => [o.id, o.to]);
+	const key = JSON.stringify([
+		b.me.broke, b.me.asking, b.me.loan, b.me.cash, b.me.busy, mine.debts, mine.jailMs > 0, b.me.owedTo,
+		b.requests, myOffers, b.offers.filter((o) => o.to === v.you), b.bankMax,
+	]);
+	jailEnds = mine.jailMs ? Date.now() + mine.jailMs : 0;
+	if (key === shape) return tickJail();
+	shape = key;
+
+	const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
+	const parts = [];
+	if (mine.jailMs > 0) parts.push(card('In jail', Object.assign(el('p', '', 'Out in '), { id: 'jail-left' }), el('p', 'hint', 'You got caught. When you get out you can try again, or borrow.')));
+	else if (b.me.broke) parts.push(...brokeMenu(v, send));
+	if (b.me.loan) parts.push(...myLoan(v, send));
+	if (mine.debts.length) {
+		const list = el('ul', 'debts');
+		for (const d of mine.debts) list.append(el('li', '', `${fmt(d.amount)} to ${d.to}`));
+		const cut = Math.min(b.garnish * mine.debts.length, b.garnishCap);
+		parts.push(card('Your debts', list, el('p', 'hint', `${pct(cut)} of every win goes to them, oldest first, until they're paid.`)));
+	}
+	if (b.me.owedTo) parts.push(el('p', 'hint owed', `Others owe you ${fmt(b.me.owedTo)}.`));
+	parts.push(...requests(v, send));
+	box.replaceChildren(...parts);
+	box.hidden = !parts.length;
+	box.classList.toggle('broke', !!b.me.broke || mine.jailMs > 0);
+	if (focus && $(focus)) $(focus).focus();
+	tickJail();
+}
+
+function tickJail() {
+	const p = $('jail-left');
+	if (!jailEnds || !p) return;
+	const left = Math.max(0, Math.ceil((jailEnds - Date.now()) / 1000));
+	p.textContent = `Out in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+}
+setInterval(tickJail, 1000);
+
+export function resetBank() {
+	shape = '';
+}
