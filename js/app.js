@@ -1,9 +1,12 @@
 // Lobby, host/player wiring, timers and the controls shared by every game.
 import * as R from './room.js';
+import * as B from './bank.js';
 import { makeCode, cleanCode, hostTable, joinTable } from './net.js';
 import { $, el, fmt, toggle, toast, startCards, endCards } from './ui.js';
 import { renderPoker, resetPokerActions } from './ui-poker.js';
 import { renderDice, resetDiceActions } from './ui-dice.js';
+import { renderBank } from './ui-bank.js';
+import { decide, isBot, BOT_NAMES } from './bot.js';
 
 // One renderer per game; `table` is the id of its markup in index.html. Stud draws on the Hold'em table.
 const SCREENS = {
@@ -31,6 +34,9 @@ const app = {
 	autoDeal: true,
 	autoDealHandle: null,
 	autoDealGame: null,
+	jailWake: 0,
+	jailHandle: null,
+	bots: new Map(), // seat -> { timer, mem }
 };
 
 // ---------- lobby ----------
@@ -148,16 +154,9 @@ function startHosting(name, tries) {
 	app.net = net;
 }
 
-// Everything a seat can ask for, whether it comes from a player or from the host's own page.
+// Everything a seat can ask for, whether it comes from a player, a bot or the host's own page.
 function apply(seat, msg) {
-	const room = app.room;
-	if (msg.t === 'game') R.action(room, seat, msg);
-	else if (msg.t === 'switch') R.switchGame(room, String(msg.game), seat);
-	else if (msg.t === 'double') R.callDouble(room, seat);
-	else if (msg.t === 'rebuy') R.rebuy(room, seat);
-	else if (msg.t === 'sitout') R.setSittingOut(room, seat, !!msg.out);
-	else return false;
-	return true;
+	return R.request(app.room, seat, msg);
 }
 
 function onHostMessage(conn, msg) {
@@ -188,14 +187,70 @@ function hostDo(fn) {
 
 // Sends every seat its own view, then draws ours.
 function publish() {
+	R.settle(app.room);
 	manageTimers();
 	const turnMs = app.turnEnds ? Math.max(0, app.turnEnds - Date.now()) : 0;
 	const turnTotal = app.turnTotal;
 	for (const [conn, seat] of app.seatOf) app.net.send(conn, { t: 'view', view: R.viewFor(app.room, seat), turnMs, turnTotal });
 	render(R.viewFor(app.room, app.mySeat));
+	runBots();
 }
 
+// ---------- bots (host only) ----------
+
+function addBot() {
+	const taken = new Set(app.room.seats.filter(Boolean).map((s) => s.name));
+	const name = BOT_NAMES.find((n) => !taken.has(n)) || 'Bot ' + (app.room.seats.filter(Boolean).length + 1);
+	const n = (app.botNo = (app.botNo || 0) + 1);
+	R.addPlayer(app.room, 'bot:' + n, name);
+}
+
+// Bots leave like a player whose connection drops; their seats free up between hands.
+function removeBots() {
+	app.room.seats.forEach((s, i) => {
+		if (!isBot(s)) return;
+		R.disconnect(app.room, i);
+		R.removeSeat(app.room, i);
+	});
+}
+
+// Each bot looks at its own view and, if it has something to do, does it after a short pause.
+function runBots() {
+	const room = app.room;
+	for (const [seat, b] of app.bots) if (!isBot(room.seats[seat]) || !room.seats[seat].connected) {
+		clearTimeout(b.timer);
+		app.bots.delete(seat);
+	}
+	room.seats.forEach((s, seat) => {
+		if (!isBot(s) || !s.connected) return;
+		const b = app.bots.get(seat) || { timer: null, mem: {} };
+		app.bots.set(seat, b);
+		if (b.timer || !decide(R.viewFor(room, seat), { mem: { ...b.mem } })) return;
+		b.timer = setTimeout(() => {
+			b.timer = null;
+			if (room.seats[seat] !== s) return;
+			const msg = decide(R.viewFor(room, seat), { mem: b.mem });
+			if (!msg) return;
+			try {
+				R.request(room, seat, msg);
+			} catch (e) {
+				console.warn(s.name, msg, e.message);
+				return;
+			}
+			publish();
+		}, 600 + Math.random() * 900);
+	});
+}
+setInterval(() => app.mode === 'host' && app.bots.size && runBots(), 3000);
+
 function manageTimers() {
+	// Redraw when someone gets out of jail.
+	const out = B.nextRelease(app.room);
+	if (out !== app.jailWake) {
+		app.jailWake = out;
+		clearTimeout(app.jailHandle);
+		if (out) app.jailHandle = setTimeout(() => { app.jailWake = 0; publish(); }, out - Date.now() + 50);
+	}
 	const { G, g } = R.active(app.room);
 	const key = G.turnKey(g);
 	// Some games (dice) are always on a clock; the rest only when the host turns the timer on.
@@ -300,6 +355,7 @@ function render(v) {
 	renderGames(v);
 	renderBanner(v);
 	renderControls(v);
+	renderBank(v, send);
 	renderStandings(v);
 	renderFinal(v);
 	$('log').replaceChildren(...v.log.slice().reverse().map((t) => el('li', '', t)));
@@ -366,6 +422,15 @@ function renderControls(v) {
 			app.timerKey = null;
 			publish();
 		}));
+		box.append(Object.assign(el('button', '', 'Add a bot'), { onclick: () => hostDo(addBot) }));
+		if (v.seats.some((s, i) => s && app.room.seats[i] && isBot(app.room.seats[i]))) box.append(Object.assign(el('button', '', 'Remove bots'), { onclick: () => hostDo(removeBots) }));
+		const cut = el('label', 'toggle');
+		const sel = el('select');
+		for (const x of [0.02, 0.05, 0.1, 0.15, 0.2]) sel.append(new Option(Math.round(x * 100) + '%', x));
+		sel.value = String(v.bank.garnish);
+		sel.addEventListener('change', () => send({ t: 'garnish', value: Number(sel.value) }));
+		cut.append(el('span', '', 'Debt cut per debt'), sel);
+		box.append(cut);
 	}
 	if (app.mode === 'host') {
 		const end = el('button', '', 'End the night');
@@ -380,17 +445,12 @@ function renderControls(v) {
 		const sit = el('button', '', me.sittingOut ? 'Sit back in' : 'Sit out');
 		sit.addEventListener('click', () => send({ t: 'sitout', out: !me.sittingOut }));
 		box.append(sit);
-		if (v.canRebuy) {
-			const rb = el('button', 'primary', `Rebuy ${fmt(v.startStack)}`);
-			rb.addEventListener('click', () => send({ t: 'rebuy' }));
-			box.append(rb);
-		}
 	}
 }
 
 const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
 
-// Everyone's result for the night: chips minus what they bought in for.
+// Everyone's result for the night: chips minus the start stack, minus what they owe, plus what they're owed.
 function renderStandings(v) {
 	const list = $('standings');
 	list.replaceChildren();
@@ -399,8 +459,15 @@ function renderStandings(v) {
 		const nameBox = el('span', 'who', p.name + (p.seat === v.you ? ' (you)' : ''));
 		if (p.seat === v.leader) nameBox.append(el('small', 'badge lead', 'chip leader'));
 		if (p.seat === v.underdog) nameBox.append(el('small', 'badge dog', 'underdog'));
-		if (p.stack < v.rebuyBelow) nameBox.append(el('small', 'badge bust', 'busted'));
-		li.append(nameBox, el('span', 'chips', fmt(p.stack)), el('span', 'net ' + (p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''), signed(p.net)));
+		const b = v.bank.seats[p.seat];
+		if (b && b.jailMs) nameBox.append(el('small', 'badge bust', 'in jail'));
+		else if (p.stack === 0) nameBox.append(el('small', 'badge bust', 'broke'));
+		if (p.owes) nameBox.append(el('small', 'badge debt', `owes ${fmt(p.owes)}`));
+		const chips = el('span', 'chips', fmt(p.stack));
+		if (p.loaned) {
+			chips.append(' ', el('small', 'loaned', `(${fmt(p.loaned)} borrowed)`));
+		}
+		li.append(nameBox, chips, el('span', 'net ' + (p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''), signed(p.net)));
 		list.append(li);
 	}
 	$('records').textContent = records(v).join(' · ');
