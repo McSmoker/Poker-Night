@@ -1,6 +1,7 @@
-// Room tests: shared seats and chips, rejoining, rebuys, switching games. Run: gjs -m test/room.test.js
+// Room tests: shared seats and chips, rejoining, switching games. Run: gjs -m test/room.test.js
 import * as R from '../js/room.js';
 import * as P from '../js/poker.js';
+import * as B from '../js/bank.js';
 import { test, eq, ok, throws, report } from './harness.js';
 
 function room(n) {
@@ -63,15 +64,6 @@ test('a new player during a hand gets clean hand fields', () => {
 	ok(!v.seats[i].inHand);
 });
 
-test('rebuy only when nearly broke and not in a hand', () => {
-	const r = room(2);
-	throws(() => R.rebuy(r, 0));
-	r.seats[0].stack = 5;
-	R.rebuy(r, 0);
-	eq(r.seats[0].stack, 1005);
-	ok(!R.viewFor(r, 0).canRebuy);
-});
-
 test('removing a seat frees it for the next player', () => {
 	const r = room(2);
 	R.disconnect(r, 1);
@@ -100,12 +92,14 @@ test('nobody is the underdog while everyone is even; then the one furthest behin
 	eq(R.underdog(r), -1, 'a tie for last: no underdog');
 });
 
-test('rebuys count against you', () => {
+test('a bank loan counts against you', () => {
 	const r = room(2);
 	r.seats[0].stack = 0;
-	R.rebuy(r, 0);
-	r.seats[1].stack = 1000;
-	eq(R.net(r, 0), -1000);
+	r.seats[1].stack = 2000;
+	R.settle(r);
+	B.bankLoan(r, 0, 1000);
+	eq(r.seats[0].stack, 1000);
+	eq(R.net(r, 0), -1500, 'down the 1,000 you started with and the 500 interest');
 	eq(R.underdog(r), 0);
 });
 

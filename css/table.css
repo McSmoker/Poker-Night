@@ -45,7 +45,7 @@ button.primary, .button.primary { background: var(--gold); border-color: var(--g
 button.primary:hover:not(:disabled), .button.primary:hover { background: #f2c562; }
 button.small { padding: 0.3em 0.8em; font-size: 0.85em; }
 
-input {
+input, select {
 	font: inherit;
 	color: var(--ink);
 	background: #0e0c0a;
@@ -432,3 +432,33 @@ button.double { background: #5b1f24; border-color: var(--red); font-weight: 600;
 #final-actions { text-align: center; }
 
 @media (prefers-reduced-motion: reduce) { .die.tumble { animation: none; } }
+
+/* ---------- Back to the Table: loans, debts, crime ---------- */
+
+.bank {
+	max-width: 760px; margin: 12px auto 0; display: grid; gap: 10px;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+.bank > h2, .bank > .owed { grid-column: 1 / -1; text-align: center; margin: 4px 0 0; }
+.bank.broke > h2 { color: var(--gold); }
+.bank-card {
+	background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1);
+	border-radius: var(--radius); padding: 12px 14px; display: grid; gap: 8px; align-content: start;
+}
+.bank-card h3 { margin: 0; font-size: 1em; }
+.bank-card p { margin: 0; }
+.bank-card .hint, .bank .hint { color: var(--muted); font-size: 0.9em; }
+.bank .amount { display: flex; gap: 8px; align-items: center; }
+.bank .amount input[type=range] { flex: 1; min-width: 0; accent-color: var(--gold); padding: 0; }
+.bank .num { width: 90px; }
+.bank .tiers { display: grid; gap: 6px; }
+.bank .tier { text-align: left; }
+.bank .crime { background: #4a2326; border-color: #6e3035; }
+.bank .offers, .bank .debts { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bank .offers li { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.bank .offer-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.bank .rate { display: flex; gap: 6px; align-items: center; }
+.bank .rate .num { width: 70px; }
+#jail-left { font-size: 1.6em; font-weight: 700; font-variant-numeric: tabular-nums; }
+.badge.debt { color: #ff9b8f; }
+.standings .loaned { color: var(--gold); }
