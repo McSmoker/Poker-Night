@@ -100,6 +100,8 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 /* ---------- table ---------- */
 
 .game { max-width: 1100px; margin: 0 auto; padding-block: 10px 30px; }
+/* The floor gets the whole screen's width; tables stay at a comfortable size. */
+.game.on-floor { max-width: 1680px; }
 .topbar {
 	display: flex;
 	flex-wrap: wrap;
@@ -126,25 +128,27 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .felt {
 	position: absolute;
 	inset: 0;
-	background: url(../img/table-top.png) center / 100% 100% no-repeat;
-	image-rendering: pixelated;
-	filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.6));
+	background: radial-gradient(ellipse at 50% 45%, #2f9467, #24774f 70%);
+	border: 18px solid #6b4436;
+	border-radius: 999px;
+	/* A pixel-style rail: wood, a gold edge, a dark outline, a hard drop shadow. */
+	box-shadow:
+		inset 0 0 0 3px #1c5a3c,
+		inset 0 4px 0 3px #3e8f66,
+		0 0 0 3px #e8b064,
+		0 0 0 6px #2a1a12,
+		0 10px 0 6px #1a110c,
+		0 18px 30px rgba(0, 0, 0, 0.55);
 }
 @media (min-width: 641px) {
 	.table-wrap { padding: 96px 56px 70px; }
-	.table { aspect-ratio: 294 / 136; }
+	.table { aspect-ratio: 2.1 / 1; }
 }
-/* Phones: a tall table, so the art can't stretch to it; a pixel-style rail instead. */
+/* Phones: a tall table. */
 @media (max-width: 640px) {
 	.table-wrap { padding: 84px 24px 70px; }
 	.table { aspect-ratio: 3 / 4; max-height: none; }
-	.felt {
-		background: #2a8a60;
-		border: 12px solid #6b4436;
-		border-radius: 40% / 30%;
-		box-shadow: inset 0 0 0 3px #3e8f66, 0 0 0 3px #e8b064, 0 14px 30px rgba(0, 0, 0, 0.6);
-		filter: none;
-	}
+	.felt { border-width: 12px; border-radius: 40% / 30%; }
 }
 
 .center {

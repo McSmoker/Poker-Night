@@ -413,6 +413,7 @@ function render(v) {
 	app.view = v;
 	const t = v.ended ? null : v.table;
 	$('floor-view').hidden = !!t;
+	$('game').classList.toggle('on-floor', !t);
 	$('table-view').hidden = !t;
 	renderTopbar(v);
 	renderBanner(v);

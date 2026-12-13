@@ -65,6 +65,7 @@ const v = R.viewFor(r, screen === 'floor' ? 7 : screen === 'dice' ? 5 : 0);
 window.view = v;
 const t = v.table;
 $('floor-view').hidden = !!t || screen === 'bank' || screen === 'jail';
+$('game').classList.toggle('on-floor', !t && screen !== 'bank' && screen !== 'jail');
 $('table-view').hidden = !t;
 if (t) {
 	$(t.game === 'dice' ? 'dice-table' : 'poker-table').hidden = false;
