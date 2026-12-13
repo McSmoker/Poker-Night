@@ -461,8 +461,25 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 
 /* ---------- Back to the Table: loans, debts, crime ---------- */
 
+/* The Bank window: a dialog over the floor that never outgrows the screen; it scrolls inside. */
+.bank-dlg {
+	width: min(calc(800px * var(--ui)), 100vw - 24px);
+	max-width: none;
+	max-height: calc(100dvh - 24px);
+	padding: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	background: var(--bg2);
+	color: var(--ink);
+	border: 2px solid #5a4c3e;
+	border-radius: var(--radius);
+	box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+.bank-dlg::backdrop { background: rgba(0, 0, 0, 0.65); }
+.bank-inner { zoom: var(--ui); position: relative; padding: 14px 16px 16px; }
+.bank-inner .close { position: sticky; top: 0; float: right; z-index: 1; }
 .bank {
-	max-width: 760px; margin: 12px auto 0; display: grid; gap: 10px;
+	display: grid; gap: 10px;
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 }
 .bank > h2, .bank > .owed { grid-column: 1 / -1; text-align: center; margin: 4px 0 0; }

@@ -6,6 +6,26 @@ const pct = (x) => Math.round(x * 100) + '%';
 const vals = {}; // what's typed in, kept across redraws
 let shape = '';
 let jailEnds = 0;
+let hasContent = false;
+
+// The Bank is a window over the floor, opened by clicking the Bank on the floor. It's sized to the
+// screen and scrolls inside itself. Returns false when there's nothing for you there.
+export function openBank() {
+	const d = $('bank-dlg');
+	if (!hasContent) return false;
+	if (!d.open) d.showModal();
+	return true;
+}
+export function closeBank() {
+	const d = $('bank-dlg');
+	if (d && d.open) d.close();
+}
+const dlg = $('bank-dlg');
+if (dlg) {
+	$('close-bank').addEventListener('click', closeBank);
+	// A click on the dimmed backdrop (the dialog itself, outside its content) closes it.
+	dlg.addEventListener('click', (e) => { if (e.target === dlg) closeBank(); });
+}
 
 function num(id, value, min, max, step = 10) {
 	const box = el('div', 'amount');
@@ -190,8 +210,11 @@ function requests(v, send) {
 export function renderBank(v, send) {
 	const box = $('bank');
 	const b = v.bank;
-	if (!b || !b.me) {
-		box.hidden = true;
+	if (!b || !b.me || v.at || v.ended) {
+		// The Bank window is on the floor: it closes when you sit down or the night ends.
+		hasContent = false;
+		shape = ''; // redraw when you're back on the floor
+		closeBank();
 		return;
 	}
 	const mine = b.seats[v.you] || { debts: [] };
@@ -218,7 +241,8 @@ export function renderBank(v, send) {
 	if (b.me.owedTo) parts.push(el('p', 'hint owed', `Others owe you ${fmt(b.me.owedTo)}.`));
 	parts.push(...requests(v, send));
 	box.replaceChildren(...parts);
-	box.hidden = !parts.length;
+	hasContent = parts.length > 0;
+	if (!hasContent) closeBank();
 	box.classList.toggle('broke', !!b.me.broke || mine.jailMs > 0);
 	if (focus && $(focus)) $(focus).focus();
 	tickJail();

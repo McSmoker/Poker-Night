@@ -120,8 +120,14 @@
 			<p class="strip" id="strip"></p>
 		</section>
 
-		<section class="bank" id="bank" aria-label="Loans, debts and crime" hidden></section>
 	</main>
+
+	<dialog id="bank-dlg" class="bank-dlg" aria-label="The Bank window: loans, debts and crime">
+		<div class="bank-inner">
+			<button id="close-bank" class="small close" aria-label="Close the Bank window">Close</button>
+			<section class="bank" id="bank"></section>
+		</div>
+	</dialog>
 
 	<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-h">
 		<h2 id="drawer-h">Host panel</h2>

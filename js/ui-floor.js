@@ -134,7 +134,9 @@ export function renderFloor(v, handlers) {
 	const kids = [el('div', 'carpet'), el('div', 'wall')];
 
 	// Along the wall: the Bank window (staffed by the owl), the neon sign, the standings, the bar.
-	const broke = v.bank && v.bank.me && v.bank.me.broke;
+	const b = v.bank;
+	// The Bank calls you when you're broke, or when someone asks the table or made you an offer.
+	const broke = b && b.me && (b.me.broke || b.requests.some((r) => r.seat !== v.you) || b.offers.some((o) => o.to === v.you));
 	const bank = el('div', 'place click' + (broke ? ' calling' : ''));
 	Object.assign(bank, { tabIndex: 0 });
 	bank.setAttribute('role', 'button');
