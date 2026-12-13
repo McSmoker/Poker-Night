@@ -1,14 +1,14 @@
 // Street Dice table and action bar, written so a first-timer can follow along.
 import { $, el, fmt, setChips, forgetChips, flyChips, centerIn } from './ui.js';
+import { avatar } from './sprites.js';
 
-const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 let actionsKey = '';
 let lastRoll = '';
 let lastPot = { roundNo: null, paid: null };
 
 function die(n, tumble) {
 	const d = el('div', 'die' + (tumble ? ' tumble' : ''));
-	for (let k = 0; k < 9; k++) d.append(el('i', PIPS[n].includes(k) ? 'on' : ''));
+	d.style.setProperty('--n', n - 1); // pixel dice from img/chips-dice.png
 	return d;
 }
 
@@ -67,6 +67,27 @@ export function renderDice(v, ctx) {
 
 	renderPot(v);
 
+	// The shooter stands at the end of the table: picking a bet, throwing, then cheering or sagging.
+	const settled = r && r.phase === 'done' && r.result && !r.result.void;
+	const moveOf = (i) => {
+		const p = v.players[i];
+		if (p && !p.connected) return 'nap';
+		if (i === sh) {
+			if (settled) return r.result.win ? 'cheer' : 'lose';
+			if (live && r.phase === 'stake') return 'type';
+			if (live && r.phase === 'roll' && r.rolls.length) return 'roll';
+			return 'still';
+		}
+		const bet = r && r.fades.find((f) => f.seat === i);
+		if (settled && bet) return r.result.win ? 'lose' : 'cheer';
+		if (live && r.phase === 'fade' && r.waiting.includes(i)) return 'type';
+		return 'still';
+	};
+	const keyOf = (i) => `d${i}:${v.roundNo}:${r ? r.rolls.length : 0}`;
+	const shooter = $('d-shooter');
+	shooter.replaceChildren();
+	if (sh >= 0 && v.seats[sh]) shooter.append(avatar(v.players[sh] || { name: v.seats[sh].name }, moveOf(sh), keyOf(sh)));
+
 	// The bets, one line each.
 	const bets = $('d-bets');
 	bets.replaceChildren();
@@ -97,6 +118,7 @@ export function renderDice(v, ctx) {
 	v.seats.forEach((s, i) => {
 		if (!s) return;
 		const li = el('li', 'dseat');
+		if (i !== sh) li.append(avatar(v.players[i] || { name: s.name }, moveOf(i), keyOf(i)));
 		li.classList.toggle('shooter', i === sh);
 		li.classList.toggle('me', i === v.you);
 		li.classList.toggle('away', !s.connected);

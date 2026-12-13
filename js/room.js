@@ -19,6 +19,7 @@ import { pokerGame } from './poker.js';
 import { studGame } from './stud.js';
 import { diceGame } from './dice.js';
 import * as B from './bank.js';
+import { LOOKS, INTERNS } from './art-data.js';
 
 export const GAMES = [pokerGame, studGame, diceGame];
 export const TABLE_SEATS = 8;
@@ -108,22 +109,35 @@ export function inLiveHand(room, i) {
 }
 
 // Seats a player on the floor, or gives a disconnected player their seat (and table) back by name.
-export function addPlayer(room, id, rawName) {
+// `look` is the coworker they picked in the lobby; if someone has it already they get a free one.
+// Bots get the intern their name is after ("Bot Fox" is the fox).
+export function addPlayer(room, id, rawName, look) {
 	const name = String(rawName ?? '').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Player';
 	const key = name.toLowerCase();
 	const back = room.seats.findIndex((s) => s && !s.connected && s.name.toLowerCase() === key);
 	if (back >= 0) {
 		room.seats[back].id = id;
 		room.seats[back].connected = true;
+		if (LOOKS.includes(look) && !lookTaken(room, look, back)) room.seats[back].look = look;
 		say(room, `${name} is back.`);
 		return back;
 	}
 	if (room.seats.some((s) => s && s.name.toLowerCase() === key)) throw new Error('That name is taken in this room. If it was you, wait a few seconds and join again.');
 	const i = room.seats.indexOf(null);
 	if (i < 0) throw new Error('The room is full.');
-	room.seats[i] = { id, name, stack: room.startStack, connected: true, sittingOut: false, buyins: 1, loan: null, debts: [], jailUntil: 0 };
+	room.seats[i] = { id, name, look: pickLook(room, String(id).startsWith('bot:'), name, look), stack: room.startStack, connected: true, sittingOut: false, buyins: 1, loan: null, debts: [], jailUntil: 0 };
 	say(room, `${name} walks in.`);
 	return i;
+}
+
+const lookTaken = (room, look, but = -1) => room.seats.some((s, j) => s && j !== but && s.look === look && !String(s.id).startsWith('bot:'));
+function pickLook(room, bot, name, look) {
+	if (bot) {
+		const n = name.replace(/^Bot /, '').toLowerCase();
+		return INTERNS.includes(n) ? n : INTERNS[room.seats.filter(Boolean).length % INTERNS.length];
+	}
+	if (LOOKS.includes(look) && !lookTaken(room, look)) return look;
+	return LOOKS.find((l) => !lookTaken(room, l)) || LOOKS[room.seats.filter(Boolean).length % LOOKS.length];
 }
 
 export function disconnect(room, i) {
@@ -423,8 +437,10 @@ function tableSummary(room, t) {
 	let pot = 0;
 	let allIn = false;
 	let stakes = '';
+	let toAct = -1; // whose move it is, so the floor can show them thinking
 	if (t.G.name === 'dice') {
 		const r = v.round;
+		if (r && r.phase === 'roll') toAct = r.shooter;
 		if (r && r.phase !== 'done') {
 			pot = r.line + r.fades.reduce((a, f) => a + f.amount, 0);
 			allIn = r.line > 0 && v.seats[r.shooter] && v.seats[r.shooter].stack === 0;
@@ -433,6 +449,7 @@ function tableSummary(room, t) {
 	} else {
 		const h = v.hand;
 		if (h && h.phase !== 'done') {
+			toAct = h.toAct;
 			pot = h.pot;
 			allIn = v.seats.some((s) => s && s.inHand && !s.folded && s.allIn);
 		}
@@ -451,6 +468,7 @@ function tableSummary(room, t) {
 		pot,
 		hot: pot >= HOT_POT,
 		allIn,
+		toAct,
 		duel: t.duel,
 		last: t.last,
 	};
@@ -474,6 +492,7 @@ export function viewFor(room, viewer, now = Date.now()) {
 			const w = x ? null : watching(room, i);
 			return {
 				name: s.name,
+				look: s.look,
 				stack: s.stack,
 				loaned: B.loaned(s),
 				connected: s.connected,
