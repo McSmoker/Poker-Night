@@ -219,7 +219,8 @@ export function renderFloor(v, handlers) {
 function fit(box, stage) {
 	const cw = box.clientWidth;
 	if (!cw) return;
-	const room = innerHeight - (box.getBoundingClientRect().top + scrollY) - 24;
+	const z = box.currentCSSZoom || 1;
+	const room = (innerHeight - (box.getBoundingClientRect().top + scrollY) - 24) / z;
 	const k = Math.min(cw / W, Math.max(room, 420) / H);
 	stage.style.transform = `scale(${k})`;
 	stage.style.left = Math.max(0, (cw - W * k) / 2) + 'px';

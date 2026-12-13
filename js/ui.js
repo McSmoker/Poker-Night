@@ -158,5 +158,6 @@ export function flyChips(box, amount, from, to, { delay = 0, duration = 650 } = 
 export function centerIn(box, e) {
 	const b = box.getBoundingClientRect();
 	const r = e.getBoundingClientRect();
-	return { x: r.left + r.width / 2 - b.left, y: r.top + r.height / 2 - b.top };
+	const z = box.currentCSSZoom || 1; // rects are in screen pixels; positions inside a zoomed box aren't
+	return { x: (r.left + r.width / 2 - b.left) / z, y: (r.top + r.height / 2 - b.top) / z };
 }
