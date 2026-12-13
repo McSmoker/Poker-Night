@@ -1,5 +1,4 @@
 // Small DOM helpers shared by the game screens.
-import { RANKS, cardName } from './poker.js';
 
 export const $ = (id) => document.getElementById(id);
 
@@ -12,7 +11,8 @@ export function el(tag, cls, text) {
 
 export const fmt = (n) => Number(n).toLocaleString('en-US');
 
-const SUIT = ['♣', '♦', '♥', '♠'];
+const RANK_WORDS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'jack', 'queen', 'king', 'ace'];
+const SUIT_WORDS = ['clubs', 'diamonds', 'hearts', 'spades'];
 
 // Only cards that weren't on screen before get the deal animation. Call startCards() before a
 // render and endCards() after it. `key` identifies the card's place (seat, hand, position).
@@ -29,14 +29,20 @@ export function cardEl(c, key, opts = {}) {
 	nowCards.add(id);
 	const fresh = !seenCards.has(id);
 	let d;
-	if (c == null) d = el('div', 'card back');
-	else {
-		const rank = RANKS[c >> 2];
+	// Pixel cards from img/cards.png: a column per rank (2 … A), a row per suit, the back on row 4.
+	if (c == null) {
+		d = el('div', 'card back');
+		d.style.setProperty('--cx', 0);
+		d.style.setProperty('--cy', 4);
+		d.setAttribute('aria-label', 'face-down card');
+	} else {
 		const suit = c & 3;
 		d = el('div', `card ${suit === 1 || suit === 2 ? 'red' : 'black'}`);
-		d.append(el('span', 'r', rank === 'T' ? '10' : rank), el('span', 's', SUIT[suit]));
-		d.setAttribute('aria-label', cardName(c));
+		d.style.setProperty('--cx', c >> 2);
+		d.style.setProperty('--cy', suit);
+		d.setAttribute('aria-label', `${RANK_WORDS[c >> 2]} of ${SUIT_WORDS[suit]}`);
 	}
+	d.setAttribute('role', 'img');
 	if (opts.hi) d.classList.add('hi');
 	if (fresh) {
 		d.classList.add('fresh');

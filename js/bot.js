@@ -4,7 +4,8 @@
 // or after a big win. One the host placed stays put until it's broke. No DOM, no network.
 import { bestHand, compareScore } from './poker.js';
 
-export const BOT_NAMES = ['Bot Ada', 'Bot Max', 'Bot Ivy', 'Bot Rex', 'Bot Zoe', 'Bot Gus', 'Bot Pip'];
+// Each bot is played by the intern it's named after (see art/herdr-bases/interns).
+export const BOT_NAMES = ['Bot Fox', 'Bot Panda', 'Bot Shiba', 'Bot Otter', 'Bot Koala', 'Bot Penguin', 'Bot Owl', 'Bot Capybara', 'Bot Frog', 'Bot Tiger'];
 export const isBot = (seat) => !!seat && String(seat.id).startsWith('bot:');
 
 // How likely `mine` is to beat every live opponent, from random deals of the unseen cards.
