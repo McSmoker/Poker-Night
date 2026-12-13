@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Casino Night · look preview</title>
+	<link rel="stylesheet" href="../css/table.css">
+	<base href="../">
+</head>
+<body>
+	<!-- Draws one screen from a made-up room, with no network: test/look.html?screen=floor|poker|stud|dice|bank|jail.
+	     Serve the repo root (python3 -m http.server) and open it, or screenshot it headless. -->
+	<script>
+		addEventListener("error", (e) => (document.title = "ERR " + e.message));
+		addEventListener("unhandledrejection", (e) => (document.title = "ERR " + (e.reason && e.reason.stack)));
+	</script>
+	<script type="module" src="test/look.js"></script>
+</body>
+</html>

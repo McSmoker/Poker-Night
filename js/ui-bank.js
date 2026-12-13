@@ -1,5 +1,6 @@
 // Back to the Table: the broke menu, your loan and debts, and other players' requests.
 import { $, el, fmt } from './ui.js';
+import { avatar, intern } from './sprites.js';
 
 const pct = (x) => Math.round(x * 100) + '%';
 const vals = {}; // what's typed in, kept across redraws
@@ -26,10 +27,36 @@ function num(id, value, min, max, step = 10) {
 	return box;
 }
 
+// `icon` is a 16 px prop shown before the title (img/props/… or img/crime-mask.png).
 function card(title, ...kids) {
 	const c = el('div', 'bank-card');
-	c.append(el('h3', '', title), ...kids);
+	let icon = null;
+	if (typeof kids[0] === 'string') icon = kids.shift();
+	const h = el('h3', '', title);
+	if (icon) h.prepend(Object.assign(el('img', 'px icon'), { src: icon, alt: '' }));
+	c.append(h, ...kids);
 	return c;
+}
+
+// The Bank window art with the owl at the counter, as the menu's heading.
+function bankHead() {
+	const h = el('h2', 'bank-head');
+	const art = el('span', 'bank-art');
+	const owl = intern('owl');
+	owl.classList.add('clerk');
+	art.append(Object.assign(el('img', 'px'), { src: 'img/bank-window.png', alt: '', width: 114, height: 111 }), owl);
+	h.append(art, el('span', '', 'The Bank window'));
+	return h;
+}
+
+// You, napping in the cell behind the bars.
+function jailScene(v) {
+	const s = el('div', 'jail-scene');
+	s.setAttribute('aria-hidden', 'true');
+	const back = Object.assign(el('img', 'px'), { src: 'img/jail-back.png', alt: '', width: 168, height: 152 });
+	const bars = Object.assign(el('img', 'px bars'), { src: 'img/jail-bars.png', alt: '', width: 168, height: 152 });
+	s.append(back, avatar(v.players[v.you], 'nap', 'jail'), bars);
+	return s;
 }
 
 function button(text, cls, onClick, disabled = false) {
@@ -42,7 +69,7 @@ function button(text, cls, onClick, disabled = false) {
 function brokeMenu(v, send) {
 	const b = v.bank;
 	if (v.at) return [card("You're out of cash", el('p', 'hint', 'Leave the table and walk to the Bank window on the floor to borrow, gamble or try crime.'))];
-	const out = [el('h2', '', 'The Bank window')];
+	const out = [bankHead()];
 	const max = b.bankMax;
 
 	// Bank loan and bank gamble share one amount.
@@ -63,14 +90,15 @@ function brokeMenu(v, send) {
 		amt.addEventListener('amount', draw);
 		draw();
 		out.push(
-			card('Borrow from the bank', amt, owe, button('Borrow', 'primary', () => send({ t: 'bank', amount: vals['bank-amt'] }))),
+			card('Borrow from the bank', 'img/props/t-piggy.png', amt, owe, button('Borrow', 'primary', () => send({ t: 'bank', amount: vals['bank-amt'] }))),
 			card(
 				'Gamble with the bank',
+				'img/props/t-siren.png',
 				el('p', 'hint', `Same amount. Get your cash up to a part of it before you've lost that much, and that's all you pay back. Miss it and you owe ${b.penalty}× the loan.`),
 				tiers,
 			),
 		);
-	} else out.push(card('Borrow from the bank', el('p', 'hint', "There's no cash at the table for the bank to lend against.")));
+	} else out.push(card('Borrow from the bank', 'img/props/t-piggy.png', el('p', 'hint', "There's no cash at the table for the bank to lend against.")));
 
 	// Ask the table.
 	if (b.me.asking) {
@@ -87,12 +115,13 @@ function brokeMenu(v, send) {
 		out.push(card(`You asked the table for ${fmt(b.me.asking)}`, list, button('Stop asking', 'small', () => send({ t: 'unask' }))));
 	} else {
 		const amt = num('ask-amt', 500, 10, 10000);
-		out.push(card('Ask the table', el('p', 'hint', 'Friends can offer you a loan or a gamble on their own terms.'), amt, button('Ask', '', () => send({ t: 'ask', amount: vals['ask-amt'] }))));
+		out.push(card('Ask the table', 'img/props/t-gift.png', el('p', 'hint', 'Friends can offer you a loan or a gamble on their own terms.'), amt, button('Ask', '', () => send({ t: 'ask', amount: vals['ask-amt'] }))));
 	}
 
 	out.push(
 		card(
 			'Try crime',
+			'img/crime-mask.png',
 			el('p', 'hint', `${pct(b.crimeOdds)} chance of ${fmt(b.crimeMin)} to ${fmt(b.crimeMax)} chips. Otherwise 1 to 5 minutes in jail.`),
 			button('Try crime', 'crime', () => send({ t: 'crime' })),
 		),
@@ -177,14 +206,14 @@ export function renderBank(v, send) {
 
 	const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
 	const parts = [];
-	if (mine.jailMs > 0) parts.push(card('In jail', Object.assign(el('p', '', 'Out in '), { id: 'jail-left' }), el('p', 'hint', 'You got caught. When you get out you can try again, or borrow.')));
+	if (mine.jailMs > 0) parts.push(card('In jail', jailScene(v), Object.assign(el('p', '', 'Out in '), { id: 'jail-left' }), el('p', 'hint', 'You got caught. When you get out you can try again, or borrow.')));
 	else if (b.me.broke) parts.push(...brokeMenu(v, send));
 	if (b.me.loan) parts.push(...myLoan(v, send));
 	if (mine.debts.length) {
 		const list = el('ul', 'debts');
 		for (const d of mine.debts) list.append(el('li', '', `${fmt(d.amount)} to ${d.to}`));
 		const cut = Math.min(b.garnish * mine.debts.length, b.garnishCap);
-		parts.push(card('Your debts', list, el('p', 'hint', `${pct(cut)} of every win goes to them, oldest first, until they're paid.`)));
+		parts.push(card('Your debts', 'img/props/t-hourglass.png', list, el('p', 'hint', `${pct(cut)} of every win goes to them, oldest first, until they're paid.`)));
 	}
 	if (b.me.owedTo) parts.push(el('p', 'hint owed', `Others owe you ${fmt(b.me.owedTo)}.`));
 	parts.push(...requests(v, send));

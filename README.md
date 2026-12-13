@@ -87,7 +87,16 @@ optional):
 - `js/app.js`: lobby, host/player wiring, the host panel, the table screen, the floor's lists
 - `js/ui-floor.js`: the drawn floor; `js/ui-poker.js`: the Hold'em and Stud table; `js/ui-dice.js`: the dice
   table; `js/ui-bank.js`: the Bank window, loans and debts; `js/ui.js`: shared helpers
+- `js/sprites.js`: the pixel sprites (players, bot interns, the cat) and the one ticker that animates them
 - `css/table.css`, `index.html`
+- `art/`: the pixel-art sources. `art/herdr-bases/` holds the whole art folder (coworkers with animations,
+  animal interns, cat, props) of [herdr-office](https://github.com/DustyPolk/herdr-office) by DustyPolk, MIT
+  License (see `art/herdr-bases/LICENSE`); `art/casino/` our cards, chips, dice, room pieces and the extra
+  roll/lose moves (see its README); `art/prototype/` early experiments, unused
+- `img/`: the sprite sheets the game loads, made from `art/` by `python3 tools/sprites.py` (needs Pillow; it
+  also writes `js/art-data.js`). Run it again after changing anything in `art/`
+- `test/look.html?screen=floor|poker|stud|dice|bank|jail|lobby`: each screen drawn from a made-up room with no
+  network, to check the look (serve the repo root, e.g. `python3 -m http.server`)
 
 ### Adding a game
 Games are player-vs-player only. A game is a rules module that exports an adapter object (see `pokerGame`)
@@ -98,3 +107,8 @@ in the hand, even folded), `leave` (connection lost), `joined`/`removed` (sat do
 spot in `SPOTS` in `ui-floor.js`, write a renderer like `ui-dice.js`, register it in `SCREENS` in `app.js`,
 and add its table markup to `index.html`. A new poker variant only needs a rules object like `STUD` and
 `pokerAdapter()`.
+
+## Credits
+- Pixel art in `art/herdr-bases/` and the sheets made from it in `img/` (the players, interns, cat and
+  props): © 2026 DustyPolk, [herdr-office](https://github.com/DustyPolk/herdr-office), MIT License
+  (`img/LICENSE-herdr-office`)
