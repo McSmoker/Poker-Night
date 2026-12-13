@@ -1,6 +1,6 @@
 // Bots-only simulator for tuning the economy. Run: gjs -m test/sim.js [rounds] [players]
 // Every table on the floor runs at once on a pretend clock. Between hands the bots wander, borrow,
-// lend and try crime; now and then two of them play a heads-up duel. Prints how much money is in
+// lend and try crime; now and then two of them flip a coin. Prints how much money is in
 // the game, how much is owed, how often people end up broke or in jail, and where everyone sits.
 import * as R from '../js/room.js';
 import * as B from '../js/bank.js';
@@ -12,9 +12,10 @@ const PLAYERS = args[1] || 8;
 const HAND_MS = 40000; // a hand or dice round takes about this long
 const STEP_MS = 3000; // between hands, bots think this often
 
-let seed = 4242;
+let seed = Number((globalThis.ARGV || [])[3]) || 4242; // optional: random seed
 const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-const room = R.newRoom({ rand: (n) => Math.floor(rnd() * n) });
+const LIMIT = Number((globalThis.ARGV || [])[2]) || undefined; // optional: borrowing limit, × start stack
+const room = R.newRoom({ rand: (n) => Math.floor(rnd() * n), bank: LIMIT ? { limit: LIMIT } : {} });
 for (let i = 0; i < PLAYERS; i++) R.addPlayer(room, 'bot:' + i, 'Bot ' + i);
 const mems = room.seats.map(() => ({}));
 const seats = () => room.seats.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
@@ -60,26 +61,23 @@ for (let h = 1; h <= ROUNDS; h++) {
 		now += STEP_MS;
 		if (!moved && k > 2) break;
 	}
-	// Now and then two bots on the floor (or at a table between hands) play heads-up.
+	// Now and then two bots flip a coin.
 	if (h % 40 === 0) {
-		const free = seats().filter((i) => room.seats[i].stack > 200 && !R.busy(room, i) && !R.inLiveHand(room, i));
+		const free = seats().filter((i) => room.seats[i].stack > 200);
 		if (free.length >= 2) {
-			const game = ['poker', 'stud', 'dice'][Math.floor(rnd() * 3)];
 			try {
-				R.challenge(room, free[0], free[1], game);
-				for (const i of [free[1]]) {
-					const msg = decide(R.viewFor(room, i, now), { rnd: () => 0, mem: mems[i], now });
-					if (msg && msg.t === 'answer' && msg.yes) {
-						R.request(room, i, msg, now);
-						count.duels++;
-					}
+				R.challenge(room, free[0], free[1], 100);
+				const msg = decide(R.viewFor(room, free[1], now), { rnd: () => 0, mem: mems[free[1]], now });
+				if (msg && msg.t === 'answer' && msg.yes) {
+					R.request(room, free[1], msg, now);
+					count.duels++;
 				}
 			} catch {
 				count.errors++;
 			}
 		}
 	}
-	// Every table that can deal, deals (the dealer's button or autodeal).
+	// Every table that can deal, deals (its dealer does).
 	for (const t of room.tables) {
 		if (t.G.live(t.g) || !t.G.canDeal(t.g)) continue;
 		R.deal(room, t.id);
@@ -109,7 +107,7 @@ for (let h = 1; h <= ROUNDS; h++) {
 		const owed = seats().reduce((t, i) => t + B.owes(room, i), 0);
 		const broke = seats().filter((i) => room.seats[i].stack === 0).length;
 		const jailed = seats().filter((i) => B.jailed(room.seats[i], now)).length;
-		const at = ['poker', 'stud', 'dice'].map((id) => R.seated(R.table(room, id)).length).join('/');
+		const at = room.tables.map((t) => R.seated(t).length + (t.level ? '×' + R.STAKES[t.level] : '')).join('/');
 		const floor = seats().filter((i) => !R.tableOf(room, i)).length;
 		rows.push([h, at, floor, chips, loaned, owed, broke, jailed]);
 	}
@@ -117,9 +115,9 @@ for (let h = 1; h <= ROUNDS; h++) {
 
 const pad = (x, n) => String(x).padStart(n);
 print(`${ROUNDS} rounds, ${PLAYERS} bots, start ${PLAYERS * room.startStack} chips\n`);
-print(' round  H/S/D  floor   chips  borrowed    owed  broke  jail');
+print(' round  S/D    floor   chips  borrowed    owed  broke  jail');
 for (const r of rows) print(`${pad(r[0], 6)}  ${r[1].padEnd(6)} ${pad(r[2], 4)} ${pad(r[3], 7)} ${pad(r[4], 9)} ${pad(r[5], 7)} ${pad(r[6], 6)} ${pad(r[7], 5)}`);
-print(`\nHands dealt: Hold'em ${count.hands.poker || 0} · Stud ${count.hands.stud || 0} · Street Dice ${count.hands.dice || 0} · heads-up duels ${count.duels}`);
+print(`\nHands dealt: Stud ${count.hands.stud || 0} · Street Dice ${count.hands.dice || 0} · coin flips ${count.duels}`);
 print(`Sit-downs ${count.moves} · refused requests ${count.errors}`);
 print(`Bank loans ${count.bank} · bank gambles ${count.gamble} · friend loans and gambles ${count.friend}`);
 print(`Gambles won ${count.gambleWon}, missed ${count.gambleLost} (bank and friends)`);

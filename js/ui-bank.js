@@ -8,8 +8,9 @@ let shape = '';
 let jailEnds = 0;
 let hasContent = false;
 
-// The Bank is a window over the floor, opened by clicking the Bank on the floor. It's sized to the
-// screen and scrolls inside itself. Returns false when there's nothing for you there.
+// The Bank is a window over the screen, opened from the Bank on the floor or the side panel. It's sized
+// to the screen and scrolls inside itself. Returns false when there's nothing for you there.
+// The broke menu (borrow, gamble, crime) only works on the floor.
 export function openBank() {
 	const d = $('bank-dlg');
 	if (!hasContent) return false;
@@ -154,7 +155,7 @@ function myLoan(v, send) {
 	const b = v.bank;
 	const L = b.me.loan;
 	const lines = [el('p', '', `Borrowed chips left: ${fmt(L.left)} of ${fmt(L.amount)} · your own cash: ${fmt(b.me.cash)} · you owe ${fmt(L.owed)}`)];
-	if (L.kind === 'gamble') lines.push(el('p', 'hint', `Gamble: get ${fmt(L.owed)} in cash before you've lost ${fmt(L.window)} (lost so far: ${fmt(L.spent)}). Miss it and you owe ${fmt(L.amount * b.penalty)}.`));
+	if (L.kind === 'gamble') lines.push(el('p', 'hint', `Gamble: get ${fmt(L.owed)} in cash before you've lost ${fmt(L.window)} (lost so far: ${fmt(L.spent)}). Miss it and you owe ${fmt(Math.ceil(L.amount * b.penalty))}.`));
 	else lines.push(el('p', 'hint', "Losses come out of the borrowed chips first. When they're gone, the loan is paid from your cash, and what's missing becomes a debt."));
 	const pay = button(L.kind === 'gamble' ? 'Pay it off in full' : `Pay ${fmt(Math.min(b.me.cash, L.owed))}`, '', () => send({ t: 'pay' }), !b.me.cash || b.me.busy);
 	if (L.kind === 'gamble') pay.hidden = true; // a gamble is paid automatically when you have the cash
@@ -211,8 +212,8 @@ function requests(v, send) {
 export function renderBank(v, send) {
 	const box = $('bank');
 	const b = v.bank;
-	if (!b || !b.me || v.at || v.ended) {
-		// The Bank window is on the floor: it closes when you sit down or the night ends.
+	if (!b || !b.me || v.ended) {
+		// The night is over: the Bank closes.
 		hasContent = false;
 		shape = ''; // redraw when you're back on the floor
 		closeBank();

@@ -6,24 +6,32 @@
 // player object as `room.seats[i]` while player i sits there, and null otherwise. So seat numbers
 // mean the same thing everywhere: in the games, the bank, the views and the bots.
 //
-// - The dealer chip (who presses Deal) goes to whoever sat down first, then to whoever has been
-//   seated longest. The poker button (who acts last) still moves every hand.
+// - Every table has a dealer (an intern) who deals by itself: the first hand soon after two
+//   players sit, then each next one after a short pause. The poker button still moves every hand.
+// - Stakes rise one step every STEP_HANDS hands at a table, and drop back a step when fewer than
+//   two of the players there could pay them. An empty table starts over.
 // - Leaving in the middle of a hand stands you up when the hand is over.
 // - Watching from the rail: you see the table as a player would, without any face-down cards.
-// - Heads-up challenge: a two-seat table that closes when one of the two leaves.
+// - Challenge: a coin flip between two players, on the spot. The challenger sets the stake.
 // - Last call: every table plays one more hand, then the night is over.
 //
 // There are no rebuys: a player at 0 borrows, gambles with the bank or tries crime (bank.js),
 // at the Bank window on the floor.
-import { pokerGame } from './poker.js';
+import { pokerGame, recordPot } from './poker.js';
 import { studGame } from './stud.js';
 import { diceGame } from './dice.js';
 import * as B from './bank.js';
+import * as Bar from './bar.js';
 import { LOOKS, INTERNS } from './art-data.js';
 
+// Every game the room knows. Hold'em is off the floor (FLOOR) but its rules stay for tests and later.
 export const GAMES = [pokerGame, studGame, diceGame];
+export const FLOOR = ['stud', 'dice'];
 export const TABLE_SEATS = 8;
-export const DUEL_TABLES = 3; // heads-up tables open at once, at most
+export const FIRST_DEAL_MS = 1500; // the dealer starts the first hand this soon after two players sit
+export const DEAL_PAUSE_MS = 5000; // and pauses this long between hands, to see who won
+export const STAKES = [1, 2, 3, 5, 10]; // stakes steps, as multiples of the table's base stakes
+export const STEP_HANDS = 10; // hands per step
 export const HOT_POT = 500; // a pot this big makes the table glow on the floor
 export const LAST_CALL_MS = 90000; // a table that doesn't deal its last hand by then is skipped
 
@@ -38,13 +46,14 @@ export function newRoom(opts = {}) {
 		host: opts.host ?? 0,
 		stats: { biggestPot: null, hotStreak: null },
 		challenges: [],
+		flips: [], // the last coin flips, newest last
 		nextId: 1,
 		clock: 0, // counts sit-downs, so "seated longest" is well defined
 		lastCall: null, // { at } once the host ends the night
 		ended: false,
 	};
 	B.initBank(room, opts);
-	for (const G of GAMES) openTable(room, G.name, { id: G.name });
+	for (const name of opts.tables ?? FLOOR) openTable(room, name, { id: name });
 	return room;
 }
 
@@ -57,17 +66,18 @@ export function openTable(room, game, opts = {}) {
 	const G = gameOf(game);
 	if (!G) throw new Error('Unknown game.');
 	const t = {
-		id: opts.id ?? 'duel' + room.nextId++,
+		id: opts.id ?? G.name,
 		game: G.name,
 		title: G.title,
 		max: opts.max ?? TABLE_SEATS,
 		G,
 		g: G.create(room),
 		since: {}, // seat -> when they sat down (room.clock)
-		autoDeal: true,
+		dealt: 0, // hands dealt here since someone sat down at an empty table
+		level: 0, // stakes step, an index into STAKES
+		atLevel: 0, // hands dealt at this step
 		leaving: [], // seats that stand up when this hand is over
 		watchers: [],
-		duel: opts.duel ?? null, // [a, b] for a heads-up table
 		last: null, // during last call: 'one' (may deal one more), 'playing', 'done'
 	};
 	room.tables.push(t);
@@ -79,16 +89,6 @@ export const tableOf = (room, i) => room.tables.find((t) => t.g.seats[i]) || nul
 export const watching = (room, i) => room.tables.find((t) => t.watchers.includes(i)) || null;
 export const seated = (t) => t.g.seats.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
 const live = (t) => t.G.live(t.g);
-
-// The seat holding the dealer chip: seated longest, and still connected.
-export function dealer(t) {
-	let best = -1;
-	for (const i of seated(t)) {
-		if (!t.g.seats[i].connected) continue;
-		if (best < 0 || t.since[i] < t.since[best]) best = i;
-	}
-	return best;
-}
 
 // Chips seat i has riding on a hand right now, wherever it sits.
 export function inPlay(room, i) {
@@ -147,6 +147,7 @@ export function disconnect(room, i) {
 	const w = watching(room, i);
 	if (w) w.watchers = w.watchers.filter((j) => j !== i);
 	room.challenges = room.challenges.filter((c) => c.from !== i && c.to !== i);
+	B.forgetSeat(room, i);
 	const t = tableOf(room, i);
 	if (t) t.G.leave(t.g, i); // plays a default move if it was their turn
 }
@@ -180,7 +181,6 @@ export function sit(room, i, id, now = Date.now()) {
 	if (t.g.seats[i]) return;
 	if (tableOf(room, i)) throw new Error('Leave your table first.');
 	if (B.jailed(s, now)) throw new Error("You're in jail.");
-	if (t.duel && !t.duel.includes(i)) throw new Error('That table is a private duel.');
 	if (seated(t).length >= t.max) throw new Error('That table is full.');
 	if (s.stack <= 0) throw new Error('You have no chips. Visit the Bank window first.');
 	const w = watching(room, i);
@@ -215,14 +215,8 @@ function standUp(room, t, i) {
 	t.leaving = t.leaving.filter((j) => j !== i);
 	if (t.G.removed) t.G.removed(t.g, i);
 	if (s) say(room, `${s.name} leaves ${t.title}.`);
-	// A duel ends when either player leaves: the other one stands up too, and the table closes.
-	if (t.duel) {
-		for (const j of seated(t)) {
-			t.g.seats[j] = null;
-			delete t.since[j];
-		}
-		room.tables = room.tables.filter((x) => x !== t);
-	}
+	if (!seated(t).length) setLevel(t, 0); // an empty table starts over
+	t.dealt = seated(t).length ? t.dealt : 0;
 }
 
 export function watch(room, i, id) {
@@ -239,18 +233,14 @@ export function stopWatching(room, i) {
 	if (w) w.watchers = w.watchers.filter((j) => j !== i);
 }
 
-// Stands up whoever asked to leave once their hand is over, and closes empty duel tables.
+// Stands up whoever asked to leave once their hand is over, and fits the stakes to who's left.
 // Call after anything that may have ended a hand.
 export function tidy(room, now = Date.now()) {
 	B.settleRound(room);
-	for (const t of room.tables.slice()) {
+	for (const t of room.tables) {
 		if (live(t)) continue;
-		for (const i of t.leaving.slice()) if (room.tables.includes(t)) standUp(room, t, i);
-		if (t.duel && room.tables.includes(t) && seated(t).length < 2) {
-			const [i] = seated(t);
-			if (i != null) standUp(room, t, i);
-			else room.tables = room.tables.filter((x) => x !== t);
-		}
+		for (const i of t.leaving.slice()) standUp(room, t, i);
+		fitStakes(room, t);
 		if (room.lastCall && t.last === 'playing') t.last = 'done';
 	}
 	room.tables.forEach((t) => (t.watchers = t.watchers.filter((i) => room.seats[i])));
@@ -261,20 +251,23 @@ export function tidy(room, now = Date.now()) {
 	}
 }
 
-// ---------- heads-up challenges ----------
+// ---------- coin flips ----------
 
-export function challenge(room, from, to, game) {
+// A challenge is a coin flip for a stake the challenger sets. If the other player accepts, the coin
+// flips on the spot and the winner takes both stakes. Nobody changes tables.
+export function challenge(room, from, to, stake) {
 	if (room.ended || room.lastCall) throw new Error('The night is ending.');
 	const a = room.seats[from];
 	const b = room.seats[to];
 	if (!a || !b || from === to) throw new Error('Pick another player.');
 	if (!b.connected) throw new Error(`${b.name} is away.`);
-	if (!gameOf(game)) throw new Error('Pick a game.');
-	if (a.stack <= 0) throw new Error('You have no chips to play with.');
+	const n = Math.floor(Number(stake));
+	if (!Number.isFinite(n) || n < 1) throw new Error('Pick a stake.');
+	if (n > a.stack) throw new Error(`You have ${a.stack} to put up.`);
 	room.challenges = room.challenges.filter((c) => !(c.from === from && c.to === to));
-	const c = { id: room.nextId++, from, to, game };
+	const c = { id: room.nextId++, from, to, stake: n };
 	room.challenges.push(c);
-	say(room, `${a.name} challenges ${b.name} to ${gameOf(game).title}.`);
+	say(room, `${a.name} challenges ${b.name} to a coin flip for ${n}.`);
 	return c.id;
 }
 
@@ -282,25 +275,29 @@ export function answer(room, i, id, yes, now = Date.now()) {
 	const c = room.challenges.find((x) => x.id === id && (x.to === i || (x.from === i && !yes)));
 	if (!c) throw new Error('That challenge is gone.');
 	room.challenges = room.challenges.filter((x) => x !== c);
-	if (!yes) return null;
+	if (!yes) {
+		if (c.to === i) say(room, `${room.seats[i].name} turns down the coin flip.`);
+		return null;
+	}
 	const pair = [c.from, c.to];
 	for (const j of pair) {
 		const s = room.seats[j];
 		if (!s || !s.connected) throw new Error('They walked away.');
-		if (s.stack <= 0) throw new Error(`${s.name} has no chips.`);
-		if (B.jailed(s, now)) throw new Error(`${s.name} is in jail.`);
-		const t = tableOf(room, j);
-		if (t && live(t) && heldBy(t, j)) throw new Error(`${s.name} is in a hand. Try again when it's over.`);
+		if (s.stack < c.stake) throw new Error(`${s.name} doesn't have ${c.stake} on hand any more.`);
 	}
-	if (room.tables.filter((t) => t.duel).length >= DUEL_TABLES) throw new Error('Every heads-up table is taken.');
-	for (const j of pair) {
-		const t = tableOf(room, j);
-		if (t) leave(room, j);
-	}
-	const t = openTable(room, c.game, { max: 2, duel: pair });
-	for (const j of pair) sit(room, j, t.id, now);
-	room.challenges = room.challenges.filter((x) => !pair.includes(x.from) && !pair.includes(x.to));
-	return t.id;
+	// Counted like a hand: a loss uses up loaned chips, a win pays debts. A seat in a hand
+	// right now is settled with that hand.
+	for (const j of pair) if (room.seats[j].mark == null) room.seats[j].mark = room.seats[j].stack;
+	const winner = room.rand(2) ? c.from : c.to;
+	const loser = winner === c.from ? c.to : c.from;
+	room.seats[loser].stack -= c.stake;
+	room.seats[winner].stack += c.stake;
+	const flip = { id: c.id, a: c.from, b: c.to, stake: c.stake, winner, at: now };
+	room.flips.push(flip);
+	if (room.flips.length > 20) room.flips.shift();
+	recordPot(room.stats, 2 * c.stake, room.seats[winner].name, 'Coin flip');
+	say(room, `The coin flips for ${room.seats[winner].name}: they win ${c.stake} from ${room.seats[loser].name}.`);
+	return flip;
 }
 
 // ---------- dealing ----------
@@ -311,28 +308,52 @@ function canDealAt(room, t) {
 	return t.G.canDeal(t.g);
 }
 
-// Starts the next hand or dice round at a table. by: the seat pressing Deal (leave it out for
-// the host's autodeal, tests and the simulator).
-export function deal(room, id, by) {
+// Starts the next hand or dice round at a table. The dealer does this on their own (dealIn says
+// when); tests and the simulator call it directly.
+export function deal(room, id) {
 	const t = table(room, id);
 	if (!t) throw new Error('That table is gone.');
 	if (room.ended) throw new Error('The night is over.');
-	if (by != null && by !== dealer(t)) throw new Error('Only the dealer can deal.');
 	if (room.lastCall && t.last !== 'one') throw new Error("Last call: this table's last hand is played.");
 	B.settleRound(room);
+	// Every STEP_HANDS hands the stakes go up a step, if the table can still pay them.
+	if (t.atLevel >= STEP_HANDS && t.level < STAKES.length - 1 && payers(t, t.level + 1) >= 2) {
+		setLevel(t, t.level + 1);
+		say(room, `The stakes at ${t.title} go up: ${t.G.stakes(t.g)}.`);
+	}
 	B.markRound(room, seated(t));
 	t.G.deal(t.g);
+	t.dealt++;
+	t.atLevel++;
 	if (room.lastCall) t.last = 'playing';
 }
 
-export function setAutoDeal(room, i, on) {
-	const t = tableOf(room, i);
-	if (!t || dealer(t) !== i) throw new Error('Only the dealer sets autodeal.');
-	t.autoDeal = !!on;
+// How long until the dealer deals at t, or -1 if they can't: a quick first hand, then a pause.
+export function dealIn(room, t) {
+	if (!canDealAt(room, t)) return -1;
+	return t.dealt ? DEAL_PAUSE_MS : FIRST_DEAL_MS;
 }
 
-export function autoDealReady(room, t) {
-	return t.autoDeal && canDealAt(room, t) && t.G.autoDealReady(t.g);
+function setLevel(t, level) {
+	t.level = level;
+	t.atLevel = 0;
+	t.g.mult = STAKES[level];
+}
+
+// Players at t who could pay the stakes at a step (the big blind, or the dice minimum).
+function payers(t, level) {
+	const need = t.G.bigBet(t.g) / t.g.mult * STAKES[level];
+	return seated(t).filter((i) => t.g.seats[i].connected && t.g.seats[i].stack >= need).length;
+}
+
+// Too steep for who's left: step back down until at least two players can pay.
+function fitStakes(room, t) {
+	if (live(t) || !seated(t).length) return;
+	let level = t.level;
+	while (level > 0 && payers(t, level) < 2) level--;
+	if (level === t.level) return;
+	setLevel(t, level);
+	say(room, `The stakes at ${t.title} come back down: ${t.G.stakes(t.g)}.`);
 }
 
 // ---------- the end of the night ----------
@@ -396,6 +417,18 @@ function onFloor(room, i) {
 	if (tableOf(room, i)) throw new Error('Leave the table and walk to the Bank window first.');
 }
 
+// The bar is on the floor too.
+function atBar(room, i) {
+	if (tableOf(room, i)) throw new Error('The bar is on the floor: leave the table first.');
+}
+
+// The table seat i plays at, checked against the one the message names.
+function mine(room, i, msg) {
+	const t = tableOf(room, i);
+	if (!t || (msg.table != null && msg.table !== t.id)) throw new Error("You're not at that table any more.");
+	return t;
+}
+
 // Everything a seat can ask for, from a browser, a bot or the host's own page. False if unknown.
 export function request(room, seat, msg, now = Date.now()) {
 	const t = msg && msg.t;
@@ -405,22 +438,21 @@ export function request(room, seat, msg, now = Date.now()) {
 	else if (t === 'stay') stay(room, seat);
 	else if (t === 'watch') watch(room, seat, String(msg.table));
 	else if (t === 'unwatch') stopWatching(room, seat);
-	else if (t === 'deal') {
-		if (!tableOf(room, seat)) throw new Error("You're not at a table.");
-		deal(room, tableOf(room, seat).id, seat);
-	}
-	else if (t === 'autodeal') setAutoDeal(room, seat, !!msg.on);
-	else if (t === 'challenge') challenge(room, seat, Number(msg.to), String(msg.game));
+	else if (t === 'challenge') challenge(room, seat, Number(msg.to), msg.stake);
 	else if (t === 'answer') answer(room, seat, Number(msg.id), !!msg.yes, now);
 	else if (t === 'bank') (onFloor(room, seat), B.bankLoan(room, seat, msg.amount, now));
 	else if (t === 'gamble') (onFloor(room, seat), B.bankGamble(room, seat, msg.amount, msg.tier, now));
 	else if (t === 'ask') (onFloor(room, seat), B.askTable(room, seat, msg.amount, now));
 	else if (t === 'unask') B.clearRequest(room, seat);
+	else if (t === 'decline') B.declineAsk(room, seat, Number(msg.to));
 	else if (t === 'offer') B.makeOffer(room, seat, Number(msg.to), msg.gamble != null ? { amount: msg.amount, gamble: msg.gamble } : { amount: msg.amount, rate: msg.rate });
 	else if (t === 'withdraw') B.withdrawOffer(room, seat, Number(msg.id));
 	else if (t === 'accept') (onFloor(room, seat), B.acceptOffer(room, seat, Number(msg.id), now));
 	else if (t === 'pay') B.payEarly(room, seat);
 	else if (t === 'crime') (onFloor(room, seat), B.tryCrime(room, seat, now));
+	else if (t === 'buy') (atBar(room, seat), Bar.buy(room.seats[seat], String(msg.card), B.cash(room.seats[seat])));
+	else if (t === 'peek') Bar.peek(mine(room, seat, msg), seat, Number(msg.seat), room.rand);
+	else if (t === 'mulligan') Bar.mulligan(mine(room, seat, msg), seat, Number(msg.card));
 	else if (t === 'garnish' && seat === room.host) room.bank.settings.garnish = Math.max(0, Math.min(0.25, Number(msg.value) || 0));
 	else if (t === 'end' && seat === room.host) endNight(room, now);
 	else if (t === 'resume' && seat === room.host) resumeNight(room);
@@ -436,7 +468,6 @@ function tableSummary(room, t) {
 	const v = t.G.viewFor(t.g, -1);
 	let pot = 0;
 	let allIn = false;
-	let stakes = '';
 	let toAct = -1; // whose move it is, so the floor can show them thinking
 	if (t.G.name === 'dice') {
 		const r = v.round;
@@ -445,7 +476,6 @@ function tableSummary(room, t) {
 			pot = r.line + r.fades.reduce((a, f) => a + f.amount, 0);
 			allIn = r.line > 0 && v.seats[r.shooter] && v.seats[r.shooter].stack === 0;
 		}
-		stakes = `min ${v.minBet}`;
 	} else {
 		const h = v.hand;
 		if (h && h.phase !== 'done') {
@@ -453,8 +483,8 @@ function tableSummary(room, t) {
 			pot = h.pot;
 			allIn = v.seats.some((s) => s && s.inHand && !s.folded && s.allIn);
 		}
-		stakes = v.variant === 'stud' ? `ante 5 · bring-in ${v.sb}` : `blinds ${v.sb}/${v.bb}`;
 	}
+	const stakes = t.G.stakes(t.g);
 	return {
 		id: t.id,
 		game: t.game,
@@ -463,13 +493,15 @@ function tableSummary(room, t) {
 		max: t.max,
 		seated: seated(t),
 		watchers: t.watchers.slice(),
-		dealer: dealer(t),
 		live: live(t),
 		pot,
 		hot: pot >= HOT_POT,
 		allIn,
 		toAct,
-		duel: t.duel,
+		level: t.level,
+		levels: STAKES.length,
+		nextStep: t.level < STAKES.length - 1 ? Math.max(1, STEP_HANDS - t.atLevel) : 0,
+		dealIn: dealIn(room, t),
 		last: t.last,
 	};
 }
@@ -503,7 +535,7 @@ export function viewFor(room, viewer, now = Date.now()) {
 			};
 		}),
 		challenges: room.challenges.filter((c) => c.from === viewer || c.to === viewer).map((c) => ({ ...c })),
-		games: GAMES.map((x) => ({ name: x.name, title: x.title })),
+		flips: room.flips.filter((f) => f.a === viewer || f.b === viewer).slice(-3).map((f) => ({ ...f })),
 		leader: st.length > 1 && st[0].net > st[1].net ? st[0].seat : -1,
 		standings: st,
 		lastCall: !!room.lastCall,
@@ -511,16 +543,16 @@ export function viewFor(room, viewer, now = Date.now()) {
 		stats: room.stats,
 		startStack: room.startStack,
 		bank: B.bankView(room, viewer, now),
+		cards: room.seats[viewer] ? { ...Bar.cardsOf(room.seats[viewer]) } : null,
+		bar: Bar.CARDS,
+		hustle: at ? Bar.hustleFor(at, viewer) : null,
 		seats: [],
 		legal: null,
 	};
 	if (t) {
-		Object.assign(view, t.G.viewFor(t.g, viewer), { you: viewer, game: t.game, dealLabel: t.G.dealLabel });
-		const d = dealer(t);
+		Object.assign(view, t.G.viewFor(t.g, viewer), { you: viewer, game: t.game });
 		view.table = {
 			...tableSummary(room, t),
-			autoDeal: t.autoDeal,
-			canDeal: !!at && d === viewer && canDealAt(room, t),
 			leaving: t.leaving.includes(viewer),
 			leavingAll: t.leaving.slice(),
 		};

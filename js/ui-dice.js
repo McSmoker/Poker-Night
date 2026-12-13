@@ -38,6 +38,8 @@ export function renderDice(v, ctx) {
 	who.textContent = sh < 0 ? '' : youShoot ? 'You have the dice' : `${shName} has the dice${v.streak > 1 ? ` · ${v.streak} wins in a row` : ''}`;
 	if (!r || r.phase === 'done') {
 		now.textContent = resultText(v, r) || (v.seats.filter(Boolean).length < 2 ? 'Waiting for players to sit down…' : 'Waiting for the dealer.');
+	} else if (r.phase === 'mull') {
+		now.textContent = youShoot ? `Craps, ${r.rolls[r.rolls.length - 1]}. Play your Mulligan and roll again?` : `Craps… but ${shName} has a Mulligan`;
 	} else if (r.phase === 'stake') {
 		now.textContent = youShoot ? 'Bet on yourself to start the round' : `${shName} is choosing a bet`;
 	} else if (r.phase === 'fade') {
@@ -66,6 +68,7 @@ export function renderDice(v, ctx) {
 	lastRoll = rollKey;
 
 	renderPot(v);
+	renderSevenOut(v);
 
 	// The shooter stands at the end of the table: picking a bet, throwing, then cheering or sagging.
 	const settled = r && r.phase === 'done' && r.result && !r.result.void;
@@ -126,7 +129,6 @@ export function renderDice(v, ctx) {
 		const money = el('span', 'stack', `💵 ${fmt(s.stack - loaned)}`);
 		if (loaned) money.append(el('span', 'loan', ` 💸 ${fmt(loaned)}`));
 		li.append(el('b', '', s.name + (i === v.you ? ' (you)' : '')), money);
-		if (v.table && i === v.table.dealer) li.append(Object.assign(el('span', 'deal-chip', 'Deal'), { title: 'Holds the dealer chip: presses New round' }));
 		let tag = '';
 		if (!s.connected) tag = 'Away';
 		else if (v.table && v.table.leavingAll.includes(i)) tag = 'Leaving after this round';
@@ -172,6 +174,28 @@ function renderPot(v) {
 	$('d-against').textContent = r ? `Against${theirs ? ` · ${fmt(theirs)}` : ''}` : '';
 	if (settled) lastPot.paid = v.roundNo;
 	lastPot.roundNo = v.roundNo;
+}
+
+// A seven-out: a big banner says where the dice go, and the dice slide over to the next shooter.
+let shownSevenOut = null;
+function renderSevenOut(v) {
+	const r = v.round;
+	const box = $('d-banner');
+	const on = r && r.phase === 'done' && r.result && r.result.sevenOut;
+	box.hidden = !on;
+	if (!on) return;
+	const next = v.shooter;
+	const to = next === v.you ? 'you' : next >= 0 ? name({ ...v, you: -1 }, next) : 'the next player';
+	box.replaceChildren(el('b', '', 'Seven out!'), el('span', '', `The dice pass to ${to}.`));
+	if (shownSevenOut !== v.roundNo) {
+		shownSevenOut = v.roundNo;
+		box.classList.remove('go');
+		void box.offsetWidth; // restart the animation
+		box.classList.add('go');
+		$('d-dice').classList.remove('pass');
+		void $('d-dice').offsetWidth;
+		$('d-dice').classList.add('pass');
+	}
 }
 
 function resultText(v, r) {
@@ -222,7 +246,7 @@ function renderActions(v, ctx) {
 		if (v.watching) box.append(el('div', 'waiting', 'Watching from the rail.'));
 		else if (r && r.phase !== 'done') {
 			const sh = name({ ...v, you: -1 }, r.shooter);
-			const text = r.phase === 'stake' ? `${sh} is choosing a bet…` : r.phase === 'fade' ? 'Waiting for bets against the shooter…' : `${sh} is rolling…`;
+			const text = r.phase === 'stake' ? `${sh} is choosing a bet…` : r.phase === 'fade' ? 'Waiting for bets against the shooter…' : r.phase === 'mull' ? `${sh} is deciding on a Mulligan…` : `${sh} is rolling…`;
 			box.append(el('div', 'waiting', text));
 		}
 		return;
@@ -265,6 +289,12 @@ function renderActions(v, ctx) {
 		const b = el('button', 'raise-go roll', r.point === null ? 'Roll the come-out' : `Roll for the ${r.point}`);
 		b.addEventListener('click', () => ctx.act('roll'));
 		box.append(b);
+	} else if (L.mulligan) {
+		const again = el('button', 'raise-go roll', 'Mulligan: roll again');
+		again.addEventListener('click', () => ctx.act('mulligan'));
+		const keep = el('button', 'fold', 'Take the craps');
+		keep.addEventListener('click', () => ctx.act('keep'));
+		box.append(el('div', 'hint', 'Your Mulligan from the bar throws this roll away. It works once.'), again, keep);
 	}
 }
 

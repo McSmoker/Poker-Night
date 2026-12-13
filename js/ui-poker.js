@@ -95,7 +95,6 @@ export function renderPoker(v, ctx) {
 		if (loaned) money.append(el('span', 'loan', ` 💸 ${fmt(loaned)}`));
 		plate.append(el('span', 'name', s.name + (i === v.you ? ' (you)' : '')), money);
 		if (!stud && i === v.button) plate.append(Object.assign(el('span', 'dealer', 'D'), { title: 'The button: acts last' }));
-		if (v.table && i === v.table.dealer) plate.append(Object.assign(el('span', 'deal-chip', 'Deal'), { title: 'Holds the dealer chip: presses Deal' }));
 		seat.append(plate);
 
 		let tag = '';

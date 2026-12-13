@@ -4,9 +4,10 @@ import * as R from '../js/room.js';
 import * as P from '../js/poker.js';
 import * as B from '../js/bank.js';
 import { test, eq, ok, throws, report } from './harness.js';
+const ALL = ['poker', 'stud', 'dice']; // Hold'em is off the floor, but its table is handy for tests
 
 function room(n, at) {
-	const r = R.newRoom();
+	const r = R.newRoom({ tables: ALL });
 	for (let i = 0; i < n; i++) {
 		R.addPlayer(r, 'id' + i, 'P' + i);
 		if (at) R.sit(r, i, at);
@@ -22,6 +23,7 @@ const foldOut = (r, id) => {
 test('the floor has one table per game, and players start on the floor', () => {
 	const r = room(2);
 	eq(r.tables.map((t) => t.id), ['poker', 'stud', 'dice']);
+	eq(R.newRoom().tables.map((t) => t.id), ['stud', 'dice'], "Hold'em is off the floor");
 	eq(R.tableOf(r, 0), null);
 	eq(r.seats.filter(Boolean).map((s) => s.stack), [1000, 1000]);
 	const v = R.viewFor(r, 0);
@@ -53,20 +55,23 @@ test('one table at a time; full tables and broke players are refused', () => {
 	throws(() => R.sit(r, 8, 'dice'), 'no chips');
 });
 
-test('the dealer chip: whoever sat first, then whoever has been seated longest', () => {
+test('the dealer deals by themselves: quickly at first, then a pause between hands', () => {
 	const r = room(3);
-	R.sit(r, 2, 'poker');
+	const t = T(r, 'poker');
+	eq(R.dealIn(r, t), -1, 'nobody sits');
 	R.sit(r, 0, 'poker');
+	eq(R.dealIn(r, t), -1, 'one player');
 	R.sit(r, 1, 'poker');
-	eq(R.dealer(T(r, 'poker')), 2);
-	throws(() => R.request(r, 0, { t: 'deal' }), 'only the dealer deals');
-	R.leave(r, 2);
-	eq(R.dealer(T(r, 'poker')), 0);
-	R.request(r, 0, { t: 'deal' });
-	ok(P.handLive(T(r, 'poker').g));
+	eq(R.dealIn(r, t), R.FIRST_DEAL_MS);
+	eq(R.request(r, 0, { t: 'deal' }), false, 'nobody presses Deal any more');
+	R.deal(r, 'poker');
+	eq(R.dealIn(r, t), -1, 'a hand is going');
+	foldOut(r, 'poker');
+	R.tidy(r);
+	eq(R.dealIn(r, t), R.DEAL_PAUSE_MS);
 });
 
-test('the poker button moves every hand while the dealer chip stays', () => {
+test('the poker button moves every hand', () => {
 	const r = room(3, 'poker');
 	const g = T(r, 'poker').g;
 	R.deal(r, 'poker');
@@ -74,7 +79,40 @@ test('the poker button moves every hand while the dealer chip stays', () => {
 	foldOut(r, 'poker');
 	R.deal(r, 'poker');
 	ok(g.button !== b1, 'button moved');
-	eq(R.dealer(T(r, 'poker')), 0, 'dealer chip stayed');
+});
+
+test('stakes go up a step every 10 hands, and an empty table starts over', () => {
+	const r = room(2, 'poker');
+	const t = T(r, 'poker');
+	for (let k = 0; k < R.STEP_HANDS; k++) {
+		R.deal(r, 'poker');
+		foldOut(r, 'poker');
+		R.tidy(r);
+	}
+	eq(t.level, 0);
+	eq(R.viewFor(r, 0).table.nextStep, 1, "the next hand raises them");
+	R.deal(r, 'poker');
+	eq(t.level, 1);
+	eq(t.g.mult, R.STAKES[1]);
+	eq(R.viewFor(r, 0).table.stakes, 'blinds 20/40');
+	foldOut(r, 'poker');
+	R.tidy(r);
+	R.leave(r, 0);
+	R.leave(r, 1);
+	eq(t.level, 0, 'empty');
+	eq(t.g.mult, 1);
+});
+
+test("stakes come back down when fewer than two players can pay them", () => {
+	const r = room(3, 'dice');
+	const t = T(r, 'dice');
+	t.level = 3;
+	t.g.mult = R.STAKES[3]; // minimum 100
+	r.seats[1].stack = 50;
+	r.seats[2].stack = 50;
+	R.tidy(r);
+	eq(t.level, 1, 'two players can pay 40');
+	eq(R.viewFor(r, 0).table.stakes, 'min 40');
 });
 
 test('leaving mid-hand stands you up when the hand is over', () => {
@@ -141,15 +179,13 @@ test('rejoining by name keeps the seat, the chips and the table', () => {
 	eq(R.tableOf(r, 1).id, 'poker');
 });
 
-test('a player who disconnects on their turn is folded; an away dealer passes the chip', () => {
+test('a player who disconnects on their turn is folded', () => {
 	const r = room(3, 'poker');
 	R.deal(r, 'poker');
 	const g = T(r, 'poker').g;
 	const i = g.hand.toAct;
 	R.disconnect(r, i);
 	ok(g.seats[i].folded);
-	R.disconnect(r, 0);
-	ok(R.dealer(T(r, 'poker')) !== 0);
 });
 
 test('removing an away seat frees it, between hands', () => {
@@ -197,37 +233,107 @@ test('jail keeps you off the tables but you can watch', () => {
 
 // ---------- heads-up ----------
 
-test('a heads-up challenge opens a two-seat table that closes when one leaves', () => {
+test('a challenge is a coin flip: the winner takes both stakes, and nobody moves', () => {
 	const r = room(3);
 	R.sit(r, 1, 'poker');
-	const id = R.challenge(r, 0, 1, 'stud');
-	eq(R.viewFor(r, 1).challenges.length, 1);
+	throws(() => R.challenge(r, 0, 1, 5000), 'more than you have');
+	const id = R.challenge(r, 0, 1, 100);
+	eq(R.viewFor(r, 1).challenges[0].stake, 100);
 	throws(() => R.answer(r, 2, id, true), 'not yours');
-	const tid = R.answer(r, 1, id, true);
-	const t = T(r, tid);
-	eq(t.max, 2);
-	eq(R.seated(t), [0, 1]);
-	eq(R.dealer(t), 0, 'the challenger sat first');
-	eq(R.tableOf(r, 1).id, tid, 'moved from Hold\'em');
-	throws(() => R.sit(r, 2, tid), 'private');
-	R.deal(r, tid);
-	R.leave(r, 0);
-	ok(T(r, tid), 'stays for the hand');
-	while (P.handLive(t.g)) R.request(r, t.g.hand.toAct, { t: 'game', table: tid, move: 'fold' });
-	R.tidy(r);
-	eq(T(r, tid), null, 'table gone');
-	eq(R.tableOf(r, 1), null, 'both back on the floor');
-	eq(r.seats[0].stack + r.seats[1].stack, 2000);
+	const f = R.answer(r, 1, id, true);
+	const loser = f.winner === 0 ? 1 : 0;
+	eq(r.seats[f.winner].stack, 1100);
+	eq(r.seats[loser].stack, 900);
+	eq(R.tableOf(r, 1).id, 'poker', 'still at their table');
+	eq(R.tableOf(r, 0), null);
+	eq(R.viewFor(r, 0).flips.length, 1);
+	eq(R.viewFor(r, 2).flips.length, 0, 'only the two see it');
+});
+
+test('a coin flip counts like a hand: a loss uses up loaned chips', () => {
+	const r = room(2);
+	r.seats[0].stack = 0;
+	B.bankLoan(r, 0, 200);
+	const id = R.challenge(r, 1, 0, 200);
+	r.rand = () => 1; // the challenger wins
+	R.request(r, 0, { t: 'answer', id, yes: true });
+	eq(r.seats[0].stack, 0);
+	eq(r.seats[0].loan, null, 'the loan came due');
+	eq(B.owes(r, 0), 300);
 });
 
 test('a challenge can be declined or withdrawn', () => {
 	const r = room(2);
-	const id = R.challenge(r, 0, 1, 'dice');
+	const id = R.challenge(r, 0, 1, 50);
 	R.request(r, 1, { t: 'answer', id, yes: false });
 	eq(r.challenges, []);
-	const id2 = R.challenge(r, 0, 1, 'dice');
+	const id2 = R.challenge(r, 0, 1, 50);
 	R.request(r, 0, { t: 'answer', id: id2, yes: false });
 	eq(r.challenges, []);
+	eq(r.seats[0].stack + r.seats[1].stack, 2000);
+});
+
+// ---------- the bar ----------
+
+test('the bar sells one Peek and one Mulligan, for cash, on the floor; the money leaves', () => {
+	const r = room(2);
+	R.request(r, 0, { t: 'buy', card: 'peek' });
+	R.request(r, 0, { t: 'buy', card: 'mull' });
+	eq(r.seats[0].stack, 850);
+	eq(R.viewFor(r, 0).cards, { peek: 1, mull: 1 });
+	throws(() => R.request(r, 0, { t: 'buy', card: 'peek' }), 'one of each');
+	R.sit(r, 1, 'stud');
+	throws(() => R.request(r, 1, { t: 'buy', card: 'peek' }), 'at a table');
+	r.seats[1].stack = 0;
+	R.leave(r, 1);
+	B.bankLoan(r, 1, 200);
+	throws(() => R.request(r, 1, { t: 'buy', card: 'peek' }), 'not with borrowed chips');
+});
+
+test('Peek at Stud: you see one of their face-down cards; they know someone looked', () => {
+	const r = room(3, 'stud');
+	r.seats[0].cards = { peek: 1, mull: 0 };
+	R.deal(r, 'stud');
+	const v0 = R.viewFor(r, 0);
+	ok(v0.hustle.peek.includes(1));
+	R.request(r, 0, { t: 'peek', table: 'stud', seat: 1 });
+	const seen = R.viewFor(r, 0).seats[1].hole.filter((c) => c != null).length;
+	eq(seen, 2, 'the up card and one peeked card');
+	eq(R.viewFor(r, 2).seats[1].hole.filter((c) => c != null).length, 1, 'others still see one');
+	ok(R.viewFor(r, 1).seats[1].peeked);
+	eq(r.seats[0].cards.peek, 0);
+	throws(() => R.request(r, 0, { t: 'peek', table: 'stud', seat: 2 }), 'once');
+});
+
+test('Mulligan at Stud: on your turn on 3rd street, swap a face-down card', () => {
+	const r = room(3, 'stud');
+	R.deal(r, 'stud');
+	const g = T(r, 'stud').g;
+	const i = g.hand.toAct;
+	r.seats[i].cards = { peek: 0, mull: 1 };
+	const before = r.seats[i].hole[0];
+	R.request(r, i, { t: 'mulligan', table: 'stud', card: 0 });
+	ok(r.seats[i].hole[0] !== before);
+	eq(r.seats[i].cards.mull, 0);
+});
+
+test('Mulligan at dice: a come-out craps may be rolled again, once', () => {
+	const r = room(2, 'dice');
+	const g = T(r, 'dice').g;
+	const rolls = []; // rand(6) results: a die shows one more
+	g.rand = () => rolls.shift() ?? 0;
+	g.shooter = 0;
+	r.seats[0].cards = { peek: 0, mull: 1 };
+	R.deal(r, 'dice');
+	R.request(r, 0, { t: 'game', table: 'dice', move: 'stake', amount: 100 });
+	R.request(r, 1, { t: 'game', table: 'dice', move: 'fade', amount: 100 });
+	rolls.push(0, 0, 3, 3); // 1+1 = 2, craps; then 4+4 = 8
+	R.request(r, 0, { t: 'game', table: 'dice', move: 'roll' });
+	eq(g.r.phase, 'mull');
+	eq(R.viewFor(r, 0).legal, { mulligan: true, keep: true });
+	R.request(r, 0, { t: 'game', table: 'dice', move: 'mulligan' });
+	eq(g.r.point, 8);
+	eq(r.seats[0].cards.mull, 0);
 });
 
 // ---------- last call ----------
