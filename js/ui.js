@@ -161,3 +161,11 @@ export function centerIn(box, e) {
 	const z = box.currentCSSZoom || 1; // rects are in screen pixels; positions inside a zoomed box aren't
 	return { x: (r.left + r.width / 2 - b.left) / z, y: (r.top + r.height / 2 - b.top) / z };
 }
+
+// Zoom the whole UI with the window: as big as fits both its width and its height, from 1× to 2×.
+function fitUI() {
+	const k = Math.min(2, Math.max(1, Math.min(innerWidth / 1250, innerHeight / 850)));
+	document.documentElement.style.setProperty('--ui', k.toFixed(3));
+}
+fitUI();
+addEventListener('resize', fitUI);
