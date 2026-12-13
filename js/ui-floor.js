@@ -69,8 +69,7 @@ function tableSvg(t, spot, v) {
 	const full = t.seated.length >= t.max;
 	const label = t.duel ? `${title}, ${line2}` : `${sitting ? 'Back to' : full ? 'Full:' : 'Sit down at'} ${t.title}, ${line2}`;
 	const click = !t.duel && !full ? ' tabindex="0" role="button"' : '';
-	const here = sitting || v.watching === t.id;
-	return `<g class="tbl${t.hot ? ' hot' : ''}${here ? ' here' : ''}${click ? ' click' : ''}"${click} aria-label="${esc(label)}" data-table="${esc(t.id)}">
+	return `<g class="tbl${t.hot ? ' hot' : ''}${click ? ' click' : ''}"${click} aria-label="${esc(label)}" data-table="${esc(t.id)}">
 		<ellipse class="glow" cx="${x}" cy="${y}" rx="${rx + 46}" ry="${ry + 42}" fill="#e8b64c22" stroke="#e8b64c" stroke-width="2"/>
 		<ellipse cx="${x + 6}" cy="${y + 14}" rx="${rx + 4}" ry="${ry + 4}" fill="#0008"/>${felt}${dice}${chips}${seats}${sign}</g>${rail}`;
 }

@@ -388,34 +388,27 @@ const nameOf = (v, i) => (v.players[i] ? v.players[i].name : 'Someone');
 
 function render(v) {
 	app.view = v;
-	// The floor stays on screen; the table you sit at or watch opens below it.
 	const t = v.ended ? null : v.table;
+	$('floor-view').hidden = !!t;
 	$('table-view').hidden = !t;
 	renderTopbar(v);
 	renderBanner(v);
-	renderFloor(v, floorHandlers);
-	renderTableList(v);
-	renderPeople(v);
-	renderStandings(v);
 	if (t) renderTable(v);
-	else if (app.shownTable) {
+	else {
 		app.shownTable = null;
 		document.title = 'The floor · Casino Night';
+		renderFloor(v, floorHandlers);
+		renderTableList(v);
+		renderPeople(v);
+		renderStandings(v);
 	}
 	renderBank(v, send);
 	renderFinal(v);
 	renderDrawer(v);
 }
 
-const showTable = () => $('table-view').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-
 const floorHandlers = {
-	sit(id) {
-		const v = app.view;
-		if (v.at === id) showTable();
-		else if (v.at) toast('Leave your table first.');
-		else send({ t: 'sit', table: id });
-	},
+	sit: (id) => send({ t: 'sit', table: id }),
 	bank() {
 		const b = $('bank');
 		if (b.hidden) toast("The Bank is for players who are out of cash. Come back when you're broke.");
@@ -480,25 +473,16 @@ function renderTableList(v) {
 		const text = el('div', 'tl-text');
 		text.append(el('b', '', t.duel ? `Heads-up ${t.title}` : t.title), el('small', '', `${t.stakes} · ${t.seated.length}/${t.max} · ${names}${t.pot ? ` · pot ${fmt(t.pot)}` : ''}${t.allIn ? ' · all in!' : ''}`));
 		const btns = el('div', 'tl-btns');
-		if (v.at === t.id) {
-			li.classList.add('here');
-			const go = el('button', 'small', 'Your table ↓');
-			go.addEventListener('click', showTable);
-			btns.append(go);
-		} else {
-			if (!t.duel) {
-				const sit = el('button', 'primary small', 'Sit down');
-				sit.disabled = t.seated.length >= t.max || v.lastCall || v.ended || !!v.at;
-				if (v.at) sit.title = 'Leave your table first.';
-				sit.addEventListener('click', () => send({ t: 'sit', table: t.id }));
-				btns.append(sit);
-			}
-			const watching = v.watching === t.id;
-			const watch = el('button', 'small', watching ? 'Watching ↓' : 'Watch');
-			watch.disabled = v.ended || !!v.at;
-			watch.addEventListener('click', () => (watching ? showTable() : send({ t: 'watch', table: t.id })));
-			btns.append(watch);
+		if (!t.duel) {
+			const sit = el('button', 'primary small', 'Sit down');
+			sit.disabled = t.seated.length >= t.max || v.lastCall || v.ended;
+			sit.addEventListener('click', () => send({ t: 'sit', table: t.id }));
+			btns.append(sit);
 		}
+		const watch = el('button', 'small', 'Watch');
+		watch.disabled = v.ended;
+		watch.addEventListener('click', () => send({ t: 'watch', table: t.id }));
+		btns.append(watch);
 		li.append(text, btns);
 		list.append(li);
 	}
@@ -592,7 +576,6 @@ function renderTable(v) {
 			$(x.table).hidden = x.table !== sc.table;
 		}
 		document.title = t.title + ' · Casino Night';
-		requestAnimationFrame(showTable);
 	}
 	startCards();
 	sc.render(v, ctx());
@@ -600,6 +583,8 @@ function renderTable(v) {
 	for (const x of Object.values(SCREENS)) if (x.deal !== sc.deal) $(x.deal).replaceChildren();
 	renderDealBox(v, $(sc.deal));
 	renderRail(v);
+	// A slim strip of the standings, so you know where you are without leaving.
+	$('strip').textContent = v.standings.slice(0, 5).map((p, k) => `${k + 1}. ${p.name}${p.seat === v.you ? ' (you)' : ''} ${signed(p.net)}`).join('  ·  ');
 }
 
 // The Deal button sits in the middle of the felt; only the dealer can press it.
