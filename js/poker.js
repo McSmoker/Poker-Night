@@ -125,7 +125,7 @@ export function newGame(opts = {}) {
 		rules: opts.rules ?? HOLDEM,
 		sb: opts.sb ?? 10,
 		bb: opts.bb ?? 20,
-		mult: 1, // 2 during a Double Round: blinds, antes and the bring-in double
+		mult: 1, // the stakes step: blinds, antes and the bring-in are multiplied by it
 		startStack: opts.startStack ?? 1000,
 		seats: opts.seats ?? Array(maxSeats).fill(null),
 		button: -1,
@@ -268,7 +268,7 @@ export function startHand(g, opts = {}) {
 		showdown: false,
 		results: null,
 	};
-	say(g, `— Hand ${g.handNo}${g.mult > 1 ? ' · Double Round' : ''} —`);
+	say(g, `— Hand ${g.handNo}${g.mult > 1 ? ` · stakes ×${g.mult}` : ''} —`);
 	g.rules.deal(g); // posts the forced bets, deals, sets phase and toAct
 	advance(g);
 }
@@ -521,8 +521,10 @@ export function totalChips(g) {
 export function viewFor(g, viewer) {
 	const h = g.hand;
 	const reveal = (s, i) => i === viewer || (h && h.phase === 'done' && h.showdown && s.inHand && !s.folded);
-	// Face-up cards (Stud) are on show to everyone.
-	const shown = (s, i) => (reveal(s, i) ? s.hole.slice() : s.hole.map((c, k) => (s.up[k] ? c : null)));
+	// Face-up cards (Stud) are on show to everyone, and a card you peeked at (bar.js) to you.
+	const pk = h && h.peeks && h.peeks[viewer];
+	const seen = (i, k) => !!pk && pk.seat === i && pk.k === k && h.phase !== 'done';
+	const shown = (s, i) => (reveal(s, i) ? s.hole.slice() : s.hole.map((c, k) => (s.up[k] || seen(i, k) ? c : null)));
 	const committed = g.seats.reduce((t, s) => t + (s ? s.total : 0), 0);
 	const onTable = g.seats.reduce((t, s) => t + (s ? s.bet : 0), 0);
 	return {
@@ -547,6 +549,7 @@ export function viewFor(g, viewer) {
 				allIn: s.allIn,
 				hole: s.inHand ? shown(s, i) : [],
 				up: s.inHand ? s.up.slice() : [],
+				peeked: !!(h && h.peeked && h.peeked.includes(i) && h.phase !== 'done'),
 				best: s.best && reveal(s, i) && h.showdown ? s.best.name : null,
 				bestCards: s.best && reveal(s, i) && h.showdown ? s.best.cards.slice() : null,
 			}),
@@ -579,7 +582,6 @@ export function pokerAdapter(name, title, rules, opts = {}) {
 	return {
 		name,
 		title,
-		dealLabel: 'Deal',
 		create: (room) => newGame({ ...opts, rules, seats: Array(room.seats.length).fill(null), stats: room.stats, startStack: room.startStack }),
 		live: handLive,
 		busy: (g, i) => handLive(g) && !!g.seats[i] && g.seats[i].inHand && !g.seats[i].folded,
@@ -595,8 +597,8 @@ export function pokerAdapter(name, title, rules, opts = {}) {
 		},
 		canDeal,
 		deal: (g) => startHand(g),
-		autoDealReady: (g) => g.handNo > 0 && canDeal(g),
-		autoDealMs: 5000,
+		bigBet: (g) => g.bb * g.mult,
+		stakes: (g) => (rules.name === 'stud' ? `ante ${5 * g.mult} · bring-in ${g.sb * g.mult}` : `blinds ${g.sb * g.mult}/${g.bb * g.mult}`),
 		action: (g, i, msg) => act(g, i, String(msg.move), msg.amount),
 		viewFor,
 	};

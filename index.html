@@ -49,29 +49,16 @@
 			<span class="me">
 				<span id="my-cash" title="Your cash"></span>
 				<span id="my-loan" title="Borrowed cash" hidden></span>
-				<button id="host-btn" class="small" hidden aria-expanded="false" aria-controls="drawer">Host panel</button>
+				<button id="mute-btn" class="small icon" aria-pressed="false" title="Sound on: click to mute">🔊</button>
+				<button id="panel-btn" class="small" aria-expanded="true" aria-controls="side">Hide panel</button>
 			</span>
 		</header>
 		<div class="banner" id="banner" hidden></div>
 
+		<div class="play">
+		<div class="main-col">
 		<section id="floor-view" aria-label="The casino floor">
 			<div class="floor" id="floor"></div>
-			<div class="floor-side">
-				<section class="panel-box" aria-labelledby="tables-h">
-					<h2 id="tables-h">Tables</h2>
-					<ul class="table-list" id="table-list"></ul>
-				</section>
-				<section class="panel-box" aria-labelledby="people-h">
-					<h2 id="people-h">Who's here</h2>
-					<div id="challenge-box"></div>
-					<ul class="people" id="people"></ul>
-				</section>
-				<section class="panel-box standings" aria-labelledby="standings-h">
-					<h2 id="standings-h">Standings</h2>
-					<ol id="standings"></ol>
-					<p class="records" id="records"></p>
-				</section>
-			</div>
 		</section>
 
 		<section id="table-view" hidden>
@@ -84,8 +71,8 @@
 						<div class="pot-chips" id="p-chips"></div>
 						<div class="pot" id="p-pot"></div>
 						<div class="result" id="p-result"></div>
-						<div class="deal-box" id="p-deal"></div>
 					</div>
+					<div class="dealer-spot" id="p-deal"></div>
 					<div id="p-seats"></div>
 				</div>
 			</div>
@@ -104,7 +91,9 @@
 					<p class="dice-now" id="d-now"></p>
 					<div class="dice-pair" id="d-dice" aria-hidden="true"></div>
 					<div class="dice-outcomes" id="d-outcomes"></div>
-					<div class="deal-box" id="d-deal"></div>
+					<div class="sevenout" id="d-banner" hidden></div>
+					<div class="dealer-spot" id="d-deal"></div>
+					<p class="dice-rule">Roll your point again before a 7 to win. A 7 first loses the bet and the dice.</p>
 				</div>
 				<div class="dice-side">
 					<section class="dice-bets">
@@ -117,9 +106,43 @@
 
 			<section class="actions" id="actions"></section>
 			<p class="rail-line" id="rail-line"></p>
-			<p class="strip" id="strip"></p>
 		</section>
+		</div>
 
+		<aside id="side" class="side" aria-label="Side panel">
+			<section class="panel-box" aria-labelledby="tables-h">
+				<h2 id="tables-h">Tables</h2>
+				<ul class="table-list" id="table-list"></ul>
+			</section>
+			<section class="panel-box asks" id="asks-box" aria-labelledby="asks-h" hidden>
+				<h2 id="asks-h">Asking for money</h2>
+				<ul class="asks-list" id="asks"></ul>
+			</section>
+			<section class="panel-box" id="money-box" aria-labelledby="money-h" hidden>
+				<h2 id="money-h">Your money</h2>
+				<div id="money"></div>
+			</section>
+			<section class="panel-box" aria-labelledby="people-h">
+				<h2 id="people-h">Who's here</h2>
+				<div id="challenge-box"></div>
+				<ul class="people" id="people"></ul>
+			</section>
+			<section class="panel-box standings" aria-labelledby="standings-h">
+				<h2 id="standings-h">Standings</h2>
+				<ol id="standings"></ol>
+				<p class="records" id="records"></p>
+			</section>
+			<section class="panel-box host" id="host-box-panel" aria-labelledby="host-h" hidden>
+				<h2 id="host-h">Host only</h2>
+				<label class="field"><span>Add a bot to</span><select id="bot-table"></select></label>
+				<div class="row"><button id="add-bot" class="small">Add a bot</button><button id="remove-bots" class="small">Remove bots</button></div>
+				<label class="field"><span>Debt cut per debt</span><select id="cut"></select></label>
+				<button id="copy-link" class="small">Copy invite link</button>
+				<button id="end-night" class="small danger">Last call</button>
+				<p class="hint" id="end-note">Every table plays one more hand, then everyone sees the final standings on the floor.</p>
+			</section>
+		</aside>
+		</div>
 	</main>
 
 	<dialog id="bank-dlg" class="bank-dlg" aria-label="The Bank window: loans, debts and crime">
@@ -129,17 +152,12 @@
 		</div>
 	</dialog>
 
-	<aside id="drawer" class="drawer" hidden aria-labelledby="drawer-h">
-		<h2 id="drawer-h">Host panel</h2>
-		<p class="hint">Only you see this. It runs the room for everyone.</p>
-		<label class="field"><span>Add a bot to</span><select id="bot-table"></select></label>
-		<div class="row"><button id="add-bot">Add a bot</button><button id="remove-bots">Remove bots</button></div>
-		<label class="field"><span>Debt cut per debt</span><select id="cut"></select></label>
-		<button id="copy-link">Copy invite link</button>
-		<button id="end-night" class="danger">End the night</button>
-		<p class="hint" id="end-note">Every table plays one more hand, then everyone sees the final standings on the floor.</p>
-		<button id="close-drawer" class="small">Close</button>
-	</aside>
+	<dialog id="bar-dlg" class="bank-dlg bar-dlg" aria-label="The bar: Hustle cards">
+		<div class="bank-inner">
+			<button id="close-bar" class="small close" aria-label="Close the bar">Close</button>
+			<section class="bank" id="bar"></section>
+		</div>
+	</dialog>
 
 	<div id="overlay" class="overlay" hidden>
 		<div class="panel">
@@ -155,6 +173,7 @@
 			<div id="final-actions"></div>
 		</div>
 	</div>
+	<div id="coin" class="coin-flip" hidden aria-live="polite"></div>
 	<div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
