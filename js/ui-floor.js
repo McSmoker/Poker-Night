@@ -1,21 +1,17 @@
-// The casino floor, seen from above, drawn with the pixel art: one table per game (and any
-// heads-up tables), the Bank window, the standings board, the bar and the jail. Everyone is a
+// The casino floor, seen from above, drawn with the pixel art: one table per game, the Bank
+// window, the standings board, the bar and the jail. Everyone is a
 // sprite: at their table, on the rail when they watch, napping in jail, or on the walkway.
 // The floor is a fixed 1000×760 stage scaled to fit its box.
 import { $, el, fmt, onFit } from './ui.js';
 import { avatar, intern, cat } from './sprites.js';
 
-// Where each table stands (its centre) and how big it's drawn; heads-up tables take the small spots.
+// Where each table stands (its centre) and how big it's drawn. Hold'em is off the floor; its spot
+// stays for a room that opens it.
 const SPOTS = {
-	poker: { x: 250, y: 330, s: 1 },
-	stud: { x: 690, y: 330, s: 1 },
-	dice: { x: 820, y: 590, s: 1, dice: true },
+	stud: { x: 330, y: 360, s: 1 },
+	dice: { x: 740, y: 470, s: 1, dice: true },
+	poker: { x: 560, y: 600, s: 0.7 },
 };
-const DUEL_SPOTS = [
-	{ x: 330, y: 600, s: 0.5 },
-	{ x: 520, y: 600, s: 0.5 },
-	{ x: 470, y: 470, s: 0.5 },
-];
 const W = 1000;
 const H = 760;
 const ART = { table: [294, 136], dice: [319, 127] };
@@ -67,18 +63,18 @@ function tableEl(t, spot, v) {
 	const h = ah * s;
 	const sitting = t.seated.includes(v.you);
 	const full = t.seated.length >= t.max;
-	const title = t.duel ? `Heads-up · ${t.title.replace('Texas ', '')}` : t.title;
+	const title = t.title;
 	const line2 = `${t.stakes} · ${t.seated.length}/${t.max}${t.pot ? ' · pot ' + fmt(t.pot) : ''}`;
 	const out = [];
 
 	const box = el('div', 'tbl' + (t.hot ? ' hot' : '') + (t.allIn ? ' all-in' : ''));
 	box.dataset.table = t.id;
-	if (!t.duel && !full) {
+	if (!full) {
 		box.classList.add('click');
 		box.tabIndex = 0;
 		box.setAttribute('role', 'button');
 	}
-	box.setAttribute('aria-label', t.duel ? `${title}, ${line2}` : `${sitting ? 'Back to' : full ? 'Full:' : 'Sit down at'} ${t.title}, ${line2}`);
+	box.setAttribute('aria-label', `${sitting ? 'Back to' : full ? 'Full:' : 'Sit down at'} ${t.title}, ${line2}`);
 	box.style.width = w + 'px';
 	box.style.height = h + 'px';
 	box.append(img(t.game === 'dice' ? 'img/dice-table.png' : 'img/table-top.png', w, h));
@@ -91,14 +87,15 @@ function tableEl(t, spot, v) {
 	}
 	out.push(at(box, x - w / 2, y - h / 2, y));
 
-	const sign = el('div', 'sign' + (t.duel ? ' small' : '') + (t.allIn ? ' flash' : ''));
+	const sign = el('div', 'sign' + (t.allIn ? ' flash' : '') + (t.level ? ' raised' : ''));
 	sign.append(el('b', '', title + (t.allIn ? ' · ALL IN' : '')), el('small', '', line2));
-	out.push(at(sign, x, y - h / 2 - (t.duel ? 90 : 112), 400));
+	if (t.level) sign.append(el('small', 'step', `Stakes step ${t.level + 1} of ${t.levels}`));
+	out.push(at(sign, x, y - h / 2 - 112, 400));
 
 	// Seats around the rail; the ones behind the table are drawn first, so the table hides their legs.
-	const rx = w / 2 + (t.duel ? 10 : 18);
-	const ry = h / 2 + (t.duel ? 12 : 22);
-	const sz = t.duel ? 56 : 68;
+	const rx = w / 2 + 18 * s;
+	const ry = h / 2 + 22 * s;
+	const sz = Math.round(68 * Math.max(0.8, s));
 	for (let k = 0; k < t.max; k++) {
 		const a = Math.PI / 2 + (k * 2 * Math.PI) / t.max;
 		const sx = x + Math.cos(a) * rx;
@@ -170,8 +167,7 @@ export function renderFloor(v, handlers) {
 
 	// Tables
 	const spots = new Map();
-	let d = 0;
-	for (const t of v.tables) spots.set(t.id, SPOTS[t.id] || DUEL_SPOTS[d++ % DUEL_SPOTS.length]);
+	for (const t of v.tables) spots.set(t.id, SPOTS[t.id] || SPOTS[t.game]);
 	for (const t of v.tables) kids.push(...tableEl(t, spots.get(t.id), v));
 
 	// The jail: back wall, the prisoners napping, then the bars over them.

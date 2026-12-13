@@ -16,7 +16,7 @@
 	--ui: 1;
 	color-scheme: dark;
 }
-.game, .lobby, .overlay > *, .drawer { zoom: var(--ui); }
+.game, .lobby, .overlay > *, .coin-flip { zoom: var(--ui); }
 
 * { box-sizing: border-box; }
 .px { image-rendering: pixelated; }
@@ -508,8 +508,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 
 /* ---------- the floor ---------- */
 
-#floor-view { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1.25fr); gap: 16px; margin-top: 12px; align-items: start; }
-@media (max-width: 900px) { #floor-view { grid-template-columns: 1fr; } }
+#floor-view { margin-top: 12px; }
 .floor { position: relative; border-radius: var(--radius); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.08); background: #100d0a; }
 /* A fixed 1000×760 stage that renderFloor scales to the box's width. */
 .floor .stage { position: absolute; left: 0; top: 0; width: 1000px; height: 760px; transform-origin: 0 0; }
@@ -571,7 +570,6 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .floor .fig.click:hover .shadow, .floor .fig.click:focus .shadow { background: var(--gold); }
 @media (prefers-reduced-motion: reduce) { .floor .tbl.hot > img, .stage .sign.flash, .floor .place.calling > img { animation: none; } }
 
-.floor-side { display: grid; gap: 12px; }
 .panel-box { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: var(--radius); padding: 12px 14px; }
 .panel-box h2 { font-size: 0.75em; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
 .table-list, .people { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -595,42 +593,10 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 
 /* ---------- at the table ---------- */
 
-.deal-box { display: grid; justify-items: center; gap: 6px; pointer-events: auto; }
-.deal-box:empty { display: none; }
-button.deal {
-	width: clamp(60px, 9vw, 80px); height: clamp(60px, 9vw, 80px); padding: 0;
-	border-radius: 50%; border: 4px dashed rgba(255, 255, 255, 0.55);
-	background: var(--gold); color: #241a08; font-weight: 800; font-size: clamp(0.8rem, 1.6vw, 1rem); line-height: 1.1;
-	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
-}
-button.deal:hover:not(:disabled) { background: #f2c562; }
-button.deal:disabled { background: #7a6a4a; opacity: 0.8; }
-.deal-box .auto { background: rgba(0, 0, 0, 0.4); border-radius: 999px; padding: 3px 10px; color: #e8f3ec; }
-.deal-box .deal-note { font-size: 0.8em; color: rgba(232, 243, 236, 0.85); max-width: 16rem; text-align: center; }
-.seat .deal-chip, .dseat .deal-chip {
-	font-size: 10px; font-weight: 800; letter-spacing: 0.04em; color: #241a08; background: var(--gold);
-	border-radius: 999px; padding: 0 6px; line-height: 16px;
-}
-.seat .deal-chip { position: absolute; left: -12px; top: -9px; }
-.dseat .deal-chip { justify-self: start; }
 .seat .stack .loan, .dseat .stack .loan { color: #ffb15c; font-weight: 600; }
 .rail-line, .strip { text-align: center; color: var(--muted); font-size: 0.88em; margin: 8px 0 0; }
 .strip { border-top: 1px solid rgba(255, 255, 255, 0.06); padding-top: 8px; }
 
-/* ---------- host panel ---------- */
-
-.drawer {
-	position: fixed; top: 0; right: 0; bottom: 0; z-index: 25;
-	width: min(22rem, 92vw); overflow-y: auto;
-	background: #1d1813; border-left: 1px solid #5a4c3e; box-shadow: -20px 0 40px rgba(0, 0, 0, 0.6);
-	padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 16px;
-	display: grid; gap: 12px; align-content: start;
-}
-.drawer[hidden] { display: none; }
-.drawer h2 { margin: 0; font-family: Georgia, "Times New Roman", serif; color: var(--gold); }
-.drawer .hint { margin: 0; }
-.drawer .field { margin: 0; }
-.drawer .row { display: flex; flex-wrap: wrap; gap: 8px; }
 button.danger { background: #4a2326; border-color: #6e3035; }
 
 /* ---------- sprites (js/sprites.js) ---------- */
@@ -689,3 +655,105 @@ button.danger { background: #4a2326; border-color: #6e3035; }
 .jail-scene img { position: absolute; inset: 0; }
 .jail-scene .spr { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); --sz: 96px; }
 .jail-scene .bars { z-index: 1; }
+
+/* ---------- the side panel ---------- */
+
+/* The game and the side panel side by side. The panel takes no height of its own (contain: size):
+   it is as tall as the floor or the table next to it and scrolls inside, so the page never does. */
+.play { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.game.panel-open .play { grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem); }
+.game.panel-open { max-width: 1420px; }
+.game.panel-open.on-floor { max-width: 1680px; }
+.main-col { min-width: 0; }
+.side {
+	contain: size; overflow-y: auto; margin-top: 12px;
+	display: grid; gap: 10px; align-content: start;
+	background: #1d1813; border: 1px solid #5a4c3e; border-radius: var(--radius); padding: 10px;
+	scrollbar-width: thin;
+}
+.side[hidden] { display: none; }
+.side .panel-box { padding: 10px 12px; }
+.side .field { margin: 0 0 8px; }
+.side .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.side .host { background: #2a1f14; border: 1px dashed var(--gold); display: grid; gap: 6px; }
+.side .host .hint { margin: 0; }
+.table-list li.here b { color: var(--gold); }
+.here-tag { color: var(--gold); }
+.asks-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.asks-list li { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; align-items: center; }
+.asks-list .btns { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+.side .debts { margin: 0 0 8px; padding-left: 1.1em; }
+.side .broke-note { margin: 0 0 8px; color: #ffb15c; font-weight: 600; }
+.challenge .num { width: 6em; }
+.challenge .hint { flex-basis: 100%; margin: 0; }
+.topbar .icon { min-width: 0; padding-inline: 10px; }
+/* Narrow screens: the panel slides over the game, like a drawer. */
+@media (max-width: 900px) {
+	.game.panel-open .play { grid-template-columns: minmax(0, 1fr); }
+	.side {
+		contain: none; position: fixed; top: 0; right: 0; bottom: 0; z-index: 25; margin: 0;
+		width: min(20rem, 92vw); border-radius: 0; box-shadow: -20px 0 40px rgba(0, 0, 0, 0.6);
+		padding-top: calc(10px + env(safe-area-inset-top, 0px));
+	}
+}
+
+/* ---------- the dealer ---------- */
+
+/* The intern behind the top of the rail, with a word on what's next. */
+.dealer-spot {
+	position: absolute; left: 50%; top: 0; transform: translate(-50%, -92%); z-index: 3;
+	display: grid; justify-items: center; gap: 2px; pointer-events: none;
+}
+.dealer-spot .spr { --sz: 64px; }
+.dealer-spot .deal-note {
+	font-size: 0.78em; color: #e8f3ec; background: rgba(0, 0, 0, 0.55); border-radius: 999px; padding: 1px 10px; white-space: nowrap;
+}
+.dice-felt { position: relative; }
+.dice-felt .dealer-spot { top: 6px; left: auto; right: 10px; transform: none; }
+.dice-felt .dealer-spot .spr { --sz: 52px; }
+
+/* ---------- Street Dice: the seven-out and the rule ---------- */
+
+.dice-rule { text-align: center; color: rgba(232, 243, 236, 0.8); font-size: 0.85em; margin: 8px 0 0; }
+.sevenout {
+	display: grid; justify-items: center; gap: 2px; margin: 8px auto 0; padding: 8px 18px; width: fit-content;
+	background: #4a2326; border: 2px solid var(--red); border-radius: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.sevenout[hidden] { display: none; }
+.sevenout b { font-size: 1.5em; color: #ffd0c8; letter-spacing: 0.04em; }
+.sevenout.go { animation: sevenout 0.6s cubic-bezier(.2, 1.4, .4, 1); }
+@keyframes sevenout { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.dice-pair.pass { animation: dice-pass 1.1s ease-in-out 0.2s both; }
+@keyframes dice-pass { 0% { transform: none; } 60% { transform: translateX(140px) rotate(160deg); opacity: 0.3; } 61% { transform: translateX(-140px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sevenout.go, .dice-pair.pass { animation: none; } }
+
+/* ---------- stakes on the floor signs ---------- */
+
+.stage .sign.raised { border-color: #ff9b5c; }
+.stage .sign .step { color: #ffb15c; font-weight: 700; }
+
+/* ---------- Hustle cards at the table, and the coin flip ---------- */
+
+.hustle { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; margin-top: 8px; }
+.hustle:empty { display: none; }
+.hustle .label { color: var(--gold); font-weight: 700; font-size: 0.9em; }
+.hustle .hint { margin: 0; }
+
+.coin-flip {
+	position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 40;
+	display: grid; justify-items: center; gap: 10px; padding: 18px 26px;
+	background: #1d1813ee; border: 2px solid var(--gold); border-radius: 16px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+	font-weight: 700; font-size: 1.1em; text-align: center; pointer-events: none;
+}
+.coin-flip[hidden] { display: none; }
+.coin-flip p { margin: 0; opacity: 0; animation: coin-say 0.3s ease 0.9s forwards; }
+.coin-flip.won p { color: #8ee6b2; }
+.coin-flip.lost p { color: #ffb0a6; }
+.coin-flip .coin {
+	width: 64px; height: 64px; border-radius: 50%;
+	background: radial-gradient(circle at 35% 35%, #fff1b8, var(--gold) 55%, #a87a1e);
+	border: 3px solid #7a5512; animation: coin-spin 0.9s ease-out;
+}
+@keyframes coin-spin { 0% { transform: translateY(30px) scaleX(1); } 25% { transform: translateY(-40px) scaleX(0.1); } 50% { transform: translateY(-60px) scaleX(1); } 75% { transform: translateY(-30px) scaleX(0.1); } 100% { transform: none; } }
+@keyframes coin-say { to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .coin-flip .coin, .coin-flip p { animation: none; opacity: 1; } }

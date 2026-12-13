@@ -190,10 +190,11 @@ export function fitUI() {
 	}
 	fitting = false;
 	fitBank();
+	fitBank(document.getElementById('bar-dlg'));
 }
-// The Bank window: zoomed with the UI, smaller if its contents would overflow the screen.
-export function fitBank() {
-	const d = document.getElementById('bank-dlg');
+// The Bank window (or another window, like the bar): zoomed with the UI, smaller if its contents
+// would overflow the screen.
+export function fitBank(d = document.getElementById('bank-dlg')) {
 	if (!d || !d.open) return;
 	const inner = d.firstElementChild;
 	let z = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1;
