@@ -1,15 +1,14 @@
 // Street Dice: craps between friends, no house. No DOM, no network.
 //
-// One player shoots and bets on themselves (the line bet). For 25 seconds everyone else
-// can cover ("fade") part of it or pass; what nobody covers goes back to the shooter.
+// One player shoots and bets on themselves (the line bet). Everyone else can cover ("fade")
+// part of it or pass; once someone has, the shooter may roll without waiting for the rest.
+// What nobody covers goes back to the shooter. There is no clock.
 // Come-out roll: 7 or 11 wins, 2, 3 or 12 loses (craps), anything else is the point.
 // Then the shooter rolls until the point (win) or a 7 (seven-out: the faders win and
 // the dice move to the next player). Every bet is even money between two players.
 import { randInt, recordPot } from './poker.js';
 
 export const MIN_BET = 20;
-export const FADE_MS = 25000;
-export const TURN_MS = 30000;
 
 export function newDice(opts = {}) {
 	return {
@@ -88,6 +87,8 @@ export function legalMoves(g, i) {
 	if (!roundLive(g) || !g.seats[i]) return null;
 	const s = g.seats[i];
 	if (r.phase === 'stake' && i === r.shooter) return { stake: { min: minBet(g), max: s.stack } };
+	// Someone has bet against the shooter: they may stop waiting for the rest and roll.
+	if (r.phase === 'fade' && i === r.shooter) return r.covered > 0 ? { close: true } : null;
 	if (r.phase === 'fade' && r.faders.includes(i) && !r.acted.includes(i)) {
 		const max = Math.min(s.stack, r.line - r.covered);
 		return { fade: max > 0 ? { min: 1, max } : null, pass: true };
@@ -123,6 +124,9 @@ export function act(g, i, move, amount) {
 		r.acted.push(i);
 		say(g, `${s.name} passes.`);
 		maybeClose(g);
+	} else if (move === 'close' && L.close) {
+		say(g, `${s.name} stops waiting and picks up the dice.`);
+		closeFade(g);
 	} else if (move === 'roll' && L.roll) {
 		roll(g);
 	} else throw new Error('Unknown move.');
@@ -226,7 +230,8 @@ export function leave(g, i) {
 	}
 }
 
-// Nobody moved in time: no bet means the dice move on; betting closes; the dice roll themselves.
+// Moves the round along for whoever is stuck: no bet means the dice move on; betting closes;
+// the dice roll themselves. The tables have no clock; simulations and tests use this.
 export function timeout(g) {
 	if (!roundLive(g)) return;
 	const r = g.r;
@@ -292,9 +297,6 @@ export const diceGame = {
 		}
 	},
 	inPlay,
-	// Dice are always on a clock so the round keeps moving.
-	turnKey: (g) => (roundLive(g) ? [g.r.no, g.r.phase, g.r.rolls.length].join(':') : null),
-	turnMs: (g) => (roundLive(g) && g.r.phase === 'fade' ? FADE_MS : TURN_MS),
 	timeout,
 	canDeal,
 	deal: (g) => startRound(g),

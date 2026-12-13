@@ -114,4 +114,18 @@ test('a bot answers a challenge', () => {
 	eq(decide(R.viewFor(r, 0), { mem: {} }).t, 'answer');
 });
 
+
+test('a dice shooter waits a while for the others, then rolls', () => {
+	const r = bots(3, 'dice');
+	const t = r.tables.find((x) => x.id === 'dice');
+	R.deal(r, 'dice');
+	const sh = t.g.r.shooter;
+	const [a] = [0, 1, 2].filter((i) => i !== sh);
+	R.request(r, sh, { t: 'game', table: 'dice', move: 'stake', amount: 100 });
+	R.request(r, a, { t: 'game', table: 'dice', move: 'fade', amount: 30 });
+	const mem = { placed: true };
+	eq(decide(R.viewFor(r, sh), { mem, now: 1000 }), null, 'gives the others time');
+	eq(decide(R.viewFor(r, sh), { mem, now: 13500 }), { t: 'game', table: 'dice', move: 'close' });
+});
+
 report();
