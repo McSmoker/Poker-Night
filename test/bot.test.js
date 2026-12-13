@@ -3,9 +3,10 @@ import * as R from '../js/room.js';
 import { decide, equity, isBot } from '../js/bot.js';
 import { parseCard } from '../js/poker.js';
 import { test, eq, ok, report } from './harness.js';
+const ALL = ['poker', 'stud', 'dice']; // Hold'em is off the floor, but its table is handy for tests
 
 function bots(n, game) {
-	const r = R.newRoom();
+	const r = R.newRoom({ tables: ALL });
 	for (let i = 0; i < n; i++) {
 		R.addPlayer(r, 'bot:' + i, 'Bot ' + i);
 		if (game) R.sit(r, i, game);
@@ -100,20 +101,79 @@ test('a broke bot leaves the table, a lonely one moves on, a placed one stays', 
 	eq(decide(R.viewFor(r, 1, 20000), { mem: { placed: true }, now: 20000 }), null);
 });
 
-test('a bot holding the dealer chip deals the first hand', () => {
-	const r = bots(2, 'poker');
-	const mem = {};
-	eq(decide(R.viewFor(r, 0, 0), { mem, now: 0 }), null);
-	eq(decide(R.viewFor(r, 0, 3000), { mem, now: 3000 }), { t: 'deal' });
-	eq(decide(R.viewFor(r, 1, 3000), { mem: {}, now: 3000 }), null, 'not the dealer');
-});
-
-test('a bot answers a challenge', () => {
+test('a bot answers a coin flip', () => {
 	const r = bots(2);
-	R.challenge(r, 1, 0, 'poker');
-	eq(decide(R.viewFor(r, 0), { mem: {} }).t, 'answer');
+	R.challenge(r, 1, 0, 100);
+	eq(decide(R.viewFor(r, 0), { mem: {}, rnd: () => 0 }).t, 'answer');
+	eq(decide(R.viewFor(r, 0), { mem: {}, rnd: () => 0 }).yes, true);
 });
 
+test('a broke bot waits for every person in the room to answer its ask', () => {
+	const r = bots(2);
+	R.addPlayer(r, 'p', 'Human');
+	r.seats[0].stack = 0;
+	const mem = {};
+	eq(decide(R.viewFor(r, 0, 0), { mem, now: 0 }).t, 'ask');
+	R.request(r, 0, { t: 'ask', amount: 300 }, 0);
+	eq(decide(R.viewFor(r, 0, 600000), { mem, now: 600000 }), null, 'still waiting after ten minutes');
+	R.request(r, 2, { t: 'decline', to: 0 }, 0);
+	const next = decide(R.viewFor(r, 0, 600000), { mem, now: 600000 });
+	ok(['bank', 'gamble', 'crime'].includes(next.t), next.t);
+});
+
+test("a broke bot takes a person's offer, even a dear one", () => {
+	const r = bots(1);
+	R.addPlayer(r, 'p', 'Human');
+	r.seats[0].stack = 0;
+	R.request(r, 0, { t: 'ask', amount: 300 });
+	R.request(r, 1, { t: 'offer', to: 0, amount: 300, rate: 2 });
+	eq(decide(R.viewFor(r, 0), { mem: { askedAt: 0 } }).t, 'accept');
+});
+
+test('a bot that owes too much goes straight to crime', () => {
+	const r = bots(1);
+	r.seats[0].stack = 0;
+	r.seats[0].debts = [{ to: 'bank', amount: 5000 }];
+	eq(decide(R.viewFor(r, 0), { mem: {} }), { t: 'crime' });
+});
+
+test('bots follow a person: they leave a table without people for one with room', () => {
+	const r = bots(3, 'dice');
+	R.addPlayer(r, 'p', 'Human');
+	R.sit(r, 3, 'stud');
+	eq(decide(R.viewFor(r, 0, 0), { mem: {}, now: 0 }), { t: 'leave' });
+	eq(decide(R.viewFor(r, 0, 0), { mem: { placed: true }, now: 0 }), null, 'a placed bot stays');
+});
+
+test("bots fill a person's table up to 4 players, no more", () => {
+	const r = bots(4);
+	R.addPlayer(r, 'p', 'Human');
+	R.sit(r, 4, 'stud');
+	R.sit(r, 1, 'stud');
+	R.sit(r, 2, 'stud');
+	const go = (i) => {
+		const mem = {};
+		decide(R.viewFor(r, i, 0), { mem, now: 0 });
+		return decide(R.viewFor(r, i, 3000), { mem, now: 3000, rnd: () => 0.5 });
+	};
+	eq(go(0), { t: 'sit', table: 'stud' }, 'the fourth player');
+	R.sit(r, 0, 'stud');
+	ok(go(3).table !== 'stud', 'the table is full enough');
+});
+
+test('at dice a bot never bets or passes before a person has', () => {
+	const r = bots(2, 'dice');
+	R.addPlayer(r, 'p', 'Human');
+	R.sit(r, 2, 'dice');
+	const t = r.tables.find((x) => x.id === 'dice');
+	t.g.shooter = 0;
+	R.deal(r, 'dice');
+	R.request(r, 0, { t: 'game', table: 'dice', move: 'stake', amount: 100 });
+	eq(decide(R.viewFor(r, 1), { mem: { placed: true }, rnd: () => 0 }), null, 'the person decides first');
+	eq(decide(R.viewFor(r, 0), { mem: { placed: true }, now: 99999 }), null, "the shooter won't roll early");
+	R.request(r, 2, { t: 'game', table: 'dice', move: 'pass' });
+	eq(decide(R.viewFor(r, 1), { mem: { placed: true }, rnd: () => 0 }).move, 'fade');
+});
 
 test('a dice shooter waits a while for the others, then rolls', () => {
 	const r = bots(3, 'dice');

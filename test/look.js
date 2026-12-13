@@ -20,7 +20,7 @@ const { renderPoker } = await import('../js/ui-poker.js');
 const { renderDice } = await import('../js/ui-dice.js');
 const { renderBank, openBank } = await import('../js/ui-bank.js');
 
-const r = R.newRoom();
+const r = R.newRoom(screen === 'poker' ? { tables: ['poker', 'stud', 'dice'] } : {}); // Hold'em is off the floor
 const people = [['Sam', 'berry'], ['Alex', 'kuma'], ['Jo', 'plum'], ['Rin', 'jazz'], ['Max', 'pops'], ['Lee', 'mochi'], ['Kit', 'ribbit'], ['Ash', 'biscuit']];
 people.forEach(([n, l], i) => R.addPlayer(r, 'id' + i, n, l));
 for (const n of ['Bot Fox', 'Bot Panda', 'Bot Otter']) R.addPlayer(r, 'bot:' + n, n);
@@ -28,9 +28,9 @@ const go = (i, msg) => R.request(r, i, msg, 0);
 const ctx = { isHost: true, act() {}, removeSeat() {} };
 
 if (screen === 'poker' || screen === 'stud' || screen === 'floor') {
-	const id = screen === 'stud' ? 'stud' : 'poker';
+	const id = screen === 'poker' ? 'poker' : 'stud';
 	for (const i of [0, 1, 2, 3, 8, 9]) R.sit(r, i, id);
-	R.deal(r, id, 0);
+	R.deal(r, id);
 	const g = R.table(r, id).g;
 	// A few moves so there are bets on the felt.
 	for (let k = 0; k < 3 && g.hand; k++) {
@@ -40,7 +40,7 @@ if (screen === 'poker' || screen === 'stud' || screen === 'floor') {
 }
 if (screen === 'dice' || screen === 'floor') {
 	for (const i of [4, 5, 6, 10]) R.sit(r, i, 'dice');
-	R.deal(r, 'dice', 4);
+	R.deal(r, 'dice');
 	const g = R.table(r, 'dice').g;
 	const sh = g.r.shooter;
 	go(sh, { t: 'game', table: 'dice', move: 'stake', amount: 100 });
@@ -48,7 +48,7 @@ if (screen === 'dice' || screen === 'floor') {
 	if (g.r.phase === 'roll') go(sh, { t: 'game', table: 'dice', move: 'roll' });
 }
 if (screen === 'floor') {
-	R.watch(r, 7, 'poker');
+	R.watch(r, 7, 'stud');
 	r.seats[5].connected = false;
 }
 if (screen === 'bank' || screen === 'jail' || screen === 'floor') {

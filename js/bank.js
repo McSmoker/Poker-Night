@@ -3,8 +3,10 @@
 // - Bank loan: borrow up to half the cash in circulation, owe it back with interest.
 // - Friend loan: ask the table; anyone can offer an amount and a rate (or a gamble).
 // - Bank gamble: get your cash up to a part of the loan before you've lost that part, and that's
-//   all you pay back. Miss it and you owe three times the loan.
+//   all you pay back. Miss it and you owe one and a half times the loan.
 // - Try crime: some chips, or a few minutes in jail.
+// - Nobody lends to a player who owes more than LIMIT× the start stack: crime is all that's left.
+// - A broke player's ask stays up until every other person in the room has offered or said No.
 //
 // Money comes in two kinds. Loaned chips are the borrowed part of your stack, cash is the rest.
 // Losses come out of the loaned part first; what you win is cash. When the loaned part is gone
@@ -21,7 +23,8 @@ export const SETTINGS = {
 	bankShare: 0.5, // the bank lends up to half the cash in circulation
 	garnish: 0.05, // each debt takes 5% of what you win (the host can change it)
 	garnishCap: 0.5, // all debts together take at most half
-	penalty: 3, // a missed gamble: you owe 3× what you borrowed
+	penalty: 1.5, // a missed gamble: you owe 1.5× what you borrowed
+	limit: 3, // no new loans while you owe more than 3× the start stack
 	crimeOdds: 0.35,
 	crimeMin: 100,
 	crimeMax: 500,
@@ -84,6 +87,12 @@ export function owedTo(room, i) {
 }
 
 // Can seat i use the broke menu right now?
+// Owes too much to borrow: the bank and friends say no.
+export const overLimit = (room, i) => owes(room, i) > room.bank.settings.limit * room.startStack;
+function needCredit(room, i) {
+	if (overLimit(room, i)) throw new Error(`You owe more than ${room.bank.settings.limit * room.startStack}. Nobody will lend to you: pay something off, or try crime.`);
+}
+
 export function broke(room, i, now = Date.now()) {
 	const s = room.seats[i];
 	return !!s && s.stack === 0 && !s.loan && !busy(room, i) && !jailed(s, now);
@@ -115,6 +124,7 @@ function startLoan(room, i, from, amount, terms) {
 
 export function bankLoan(room, i, amount, now = Date.now()) {
 	needBroke(room, i, now);
+	needCredit(room, i);
 	const n = wholeChips(amount, bankMax(room));
 	const owed = Math.ceil(n * (1 + room.bank.settings.bankRate));
 	startLoan(room, i, 'bank', n, { kind: 'loan', owed });
@@ -129,6 +139,7 @@ function gambleTerms(n, tier) {
 
 export function bankGamble(room, i, amount, tier, now = Date.now()) {
 	needBroke(room, i, now);
+	needCredit(room, i);
 	const n = wholeChips(amount, bankMax(room));
 	const t = gambleTerms(n, Number(tier));
 	startLoan(room, i, 'bank', n, t);
@@ -139,14 +150,30 @@ export function bankGamble(room, i, amount, tier, now = Date.now()) {
 
 export function askTable(room, i, amount, now = Date.now()) {
 	needBroke(room, i, now);
+	needCredit(room, i);
 	const n = wholeChips(amount, 1e9);
-	room.bank.requests[i] = { amount: n };
+	room.bank.requests[i] = { amount: n, no: [] };
 	say(room, `${room.seats[i].name} asks the table for ${n}.`);
 }
 
 export function clearRequest(room, i) {
 	delete room.bank.requests[i];
 	room.bank.offers = room.bank.offers.filter((o) => o.to !== i);
+}
+
+// Seat `from` says No to seat `to`'s ask (and takes back any offer it made).
+export function declineAsk(room, from, to) {
+	const r = room.bank.requests[to];
+	if (!r || !room.seats[to]) throw new Error("They're not asking any more.");
+	if (!r.no.includes(from)) r.no.push(from);
+	room.bank.offers = room.bank.offers.filter((o) => !(o.from === from && o.to === to));
+	say(room, `${room.seats[from].name} won't lend to ${room.seats[to].name}.`);
+}
+
+// Someone left the room: their offers go, and nobody waits for their answer.
+export function forgetSeat(room, i) {
+	room.bank.offers = room.bank.offers.filter((o) => o.from !== i);
+	for (const r of Object.values(room.bank.requests)) r.no = r.no.filter((j) => j !== i);
 }
 
 // A friend's offer: { amount, rate } for a loan, or { amount, gamble: tier }.
@@ -177,6 +204,7 @@ export function withdrawOffer(room, from, id) {
 
 export function acceptOffer(room, i, id, now = Date.now()) {
 	needBroke(room, i, now);
+	needCredit(room, i);
 	const o = room.bank.offers.find((x) => x.id === id && x.to === i);
 	if (!o) throw new Error('That offer is gone.');
 	const lender = room.seats[o.from];
@@ -275,7 +303,7 @@ export function settleRound(room) {
 			}
 			if (L.spent >= L.window) {
 				L.kind = 'loan';
-				L.owed = L.amount * st.penalty;
+				L.owed = Math.ceil(L.amount * st.penalty);
 				say(room, `${s.name} misses the gamble and now owes ${lenderName(L.from)} ${L.owed}.`);
 			}
 		}
@@ -328,7 +356,7 @@ export function bankView(room, viewer, now = Date.now()) {
 		.map((o) => ({ id: o.id, from: o.from, to: o.to, amount: o.amount, kind: o.kind, rate: o.rate, owed: o.owed, window: o.window }));
 	return {
 		seats: room.seats.map(seat),
-		requests: Object.entries(room.bank.requests).map(([i, r]) => ({ seat: Number(i), amount: r.amount })),
+		requests: Object.entries(room.bank.requests).map(([i, r]) => ({ seat: Number(i), amount: r.amount, no: r.no.slice() })),
 		offers,
 		me: me && {
 			cash: cash(me),
@@ -337,7 +365,9 @@ export function bankView(room, viewer, now = Date.now()) {
 			loan: me.loan && { ...me.loan, from: lenderName(me.loan.from) },
 			owedTo: owedTo(room, viewer),
 			asking: room.bank.requests[viewer] ? room.bank.requests[viewer].amount : 0,
+			overLimit: overLimit(room, viewer),
 		},
+		limit: st.limit * room.startStack,
 		bankMax: bankMax(room),
 		rate: st.bankRate,
 		garnish: st.garnish,

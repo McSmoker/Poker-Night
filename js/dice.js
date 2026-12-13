@@ -16,7 +16,7 @@ export function newDice(opts = {}) {
 		log: opts.log ?? [],
 		stats: opts.stats ?? null,
 		minBet: opts.minBet ?? MIN_BET,
-		mult: 1, // 2 during a Double Round: the minimum line bet doubles
+		mult: 1, // the stakes step: the minimum line bet is minBet × mult
 		rand: opts.rand ?? randInt,
 		shooter: -1,
 		streak: 0, // line bets the current shooter has won in a row
@@ -78,7 +78,7 @@ export function startRound(g) {
 		rolls: [],
 		result: null,
 	};
-	say(g, `— Dice round ${g.roundNo}${g.mult > 1 ? ' · Double Round' : ''}: ${g.seats[sh].name} shoots —`);
+	say(g, `— Dice round ${g.roundNo}${g.mult > 1 ? ` · stakes ×${g.mult}` : ''}: ${g.seats[sh].name} shoots —`);
 }
 
 // What seat i may do right now.
@@ -94,6 +94,7 @@ export function legalMoves(g, i) {
 		return { fade: max > 0 ? { min: 1, max } : null, pass: true };
 	}
 	if (r.phase === 'roll' && i === r.shooter) return { roll: true };
+	if (r.phase === 'mull' && i === r.shooter) return { mulligan: true, keep: true };
 	return null;
 }
 
@@ -129,6 +130,15 @@ export function act(g, i, move, amount) {
 		closeFade(g);
 	} else if (move === 'roll' && L.roll) {
 		roll(g);
+	} else if (move === 'mulligan' && L.mulligan) {
+		s.cards.mull = 0;
+		r.phase = 'roll';
+		r.mulled = true;
+		say(g, `Mulligan! ${s.name} picks the dice up again.`);
+		roll(g);
+	} else if (move === 'keep' && L.keep) {
+		r.phase = 'roll';
+		settle(g, false, `${s.name} takes the craps.`);
 	} else throw new Error('Unknown move.');
 }
 
@@ -184,7 +194,16 @@ function roll(g) {
 	const name = g.seats[r.shooter].name;
 	if (r.point === null) {
 		if (t === 7 || t === 11) return settle(g, true, `${name} rolls ${t}, a natural.`);
-		if (t === 2 || t === 3 || t === 12) return settle(g, false, `${name} rolls ${t}, craps.`);
+		if (t === 2 || t === 3 || t === 12) {
+			// A shooter carrying a Mulligan (bar.js) may roll the come-out again, once a round.
+			const s = g.seats[r.shooter];
+			if (s.cards && s.cards.mull && !r.mulled && s.connected) {
+				r.phase = 'mull';
+				say(g, `${name} rolls ${t}, craps… but has a Mulligan.`);
+				return;
+			}
+			return settle(g, false, `${name} rolls ${t}, craps.`);
+		}
 		r.point = t;
 		say(g, `${name} rolls ${t}. The point is ${t}.`);
 	} else if (t === r.point) settle(g, true, `${name} rolls ${t} and makes the point.`);
@@ -220,7 +239,8 @@ export function leave(g, i) {
 	if (s && !s.connected) say(g, `${s.name} left the table.`);
 	if (!roundLive(g)) return;
 	if (i === r.shooter) {
-		if (r.phase === 'roll') {
+		if (r.phase === 'mull') act(g, i, 'keep');
+		else if (r.phase === 'roll') {
 			// The faders' money is down: the dice finish the round on their own.
 			while (roundLive(g)) roll(g);
 		} else voidRound(g, `${s.name} stepped away before rolling. All bets go back.`);
@@ -237,6 +257,7 @@ export function timeout(g) {
 	const r = g.r;
 	if (r.phase === 'stake') voidRound(g, `${g.seats[r.shooter].name} didn't bet in time.`);
 	else if (r.phase === 'fade') closeFade(g);
+	else if (r.phase === 'mull') act(g, r.shooter, 'keep');
 	else roll(g);
 }
 
@@ -283,7 +304,6 @@ export function viewFor(g, viewer) {
 export const diceGame = {
 	name: 'dice',
 	title: 'Street Dice',
-	dealLabel: 'New round',
 	create: (room) => newDice({ seats: Array(room.seats.length).fill(null), stats: room.stats }),
 	live: roundLive,
 	busy: (g, i) => roundLive(g) && (i === g.r.shooter || !!g.r.fades[i]),
@@ -300,8 +320,8 @@ export const diceGame = {
 	timeout,
 	canDeal,
 	deal: (g) => startRound(g),
-	autoDealReady: (g) => g.roundNo > 0 && canDeal(g),
-	autoDealMs: 3000,
+	bigBet: (g) => minBet(g),
+	stakes: (g) => `min ${minBet(g)}`,
 	action: (g, i, msg) => act(g, i, String(msg.move), msg.amount),
 	viewFor,
 };

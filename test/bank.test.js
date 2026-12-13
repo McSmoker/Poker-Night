@@ -3,10 +3,11 @@ import * as R from '../js/room.js';
 import * as P from '../js/poker.js';
 import * as B from '../js/bank.js';
 import { test, eq, ok, throws, report } from './harness.js';
+const ALL = ['poker', 'stud', 'dice']; // Hold'em is off the floor, but its table is handy for tests
 
 // rolls: the numbers room.rand returns, in order (then 0).
 function room(stacks, rolls = []) {
-	const r = R.newRoom({ rand: () => (rolls.length ? rolls.shift() : 0) });
+	const r = R.newRoom({ tables: ALL, rand: () => (rolls.length ? rolls.shift() : 0) });
 	stacks.forEach((n, i) => {
 		R.addPlayer(r, 'id' + i, 'P' + i);
 		r.seats[i].stack = n;
@@ -119,14 +120,39 @@ test('a gamble won: pay back only part, keep the rest', () => {
 	eq(B.cash(r.seats[0]), 850);
 });
 
-test('a gamble missed: you owe three times the loan', () => {
+test('a gamble missed: you owe one and a half times the loan', () => {
 	const r = room([0, 4000]);
 	B.bankGamble(r, 0, 1000, 1); // pay back 500 before losing 500
 	hand(r, { 0: -600, 1: 600 });
 	eq(r.seats[0].loan.kind, 'loan');
-	eq(r.seats[0].loan.owed, 3000);
+	eq(r.seats[0].loan.owed, 1500);
 	hand(r, { 0: -400, 1: 400 });
-	eq(r.seats[0].debts, [{ to: 'bank', amount: 3000 }]);
+	eq(r.seats[0].debts, [{ to: 'bank', amount: 1500 }]);
+});
+
+test('owing more than 3× the start stack: no loans, no asks, only crime', () => {
+	const r = room([0, 4000, 1000]);
+	r.seats[0].debts = [{ to: 'bank', amount: 3001 }];
+	ok(B.overLimit(r, 0));
+	throws(() => B.bankLoan(r, 0, 100), 'bank');
+	throws(() => B.bankGamble(r, 0, 100, 0), 'gamble');
+	throws(() => B.askTable(r, 0, 100), 'ask');
+	ok(B.bankView(r, 0).me.overLimit);
+	B.tryCrime(r, 0, 0);
+	r.seats[0].debts = [{ to: 'bank', amount: 3000 }];
+	ok(!B.overLimit(r, 0), 'exactly 3× is still fine');
+});
+
+test('saying No to an ask: it shows, and takes back your offer', () => {
+	const r = room([0, 1000, 1000]);
+	B.askTable(r, 0, 300);
+	B.makeOffer(r, 1, 0, { amount: 100, rate: 0.1 });
+	B.declineAsk(r, 1, 0);
+	B.declineAsk(r, 2, 0);
+	eq(B.bankView(r, 0).requests[0].no, [1, 2]);
+	eq(r.bank.offers, []);
+	B.forgetSeat(r, 2);
+	eq(B.bankView(r, 0).requests[0].no, [1]);
 });
 
 test('asking the table: offers, accepting, and the lender keeps at least 1', () => {
@@ -198,7 +224,7 @@ test('random friend loans keep every chip, and loaned chips never exceed the sta
 	let seed = 99;
 	const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
 	const rand = (n) => Math.floor(rnd() * n);
-	const r = R.newRoom({ rand });
+	const r = R.newRoom({ tables: ALL, rand, bank: { limit: Infinity } }); // lend without limit
 	for (let i = 0; i < 4; i++) {
 		R.addPlayer(r, 'id' + i, 'P' + i);
 		R.sit(r, i, 'poker');

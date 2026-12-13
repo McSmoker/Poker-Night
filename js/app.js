@@ -1,14 +1,16 @@
-// Lobby, host/player wiring, the floor, the table screen and the host panel.
+// Lobby, host/player wiring, the floor, the table screen and the side panel (with the host's block).
 import * as R from './room.js';
 import * as B from './bank.js';
 import { makeCode, cleanCode, hostTable, joinTable } from './net.js';
-import { $, el, fmt, toggle, toast, startCards, endCards, refit } from './ui.js';
+import { $, el, fmt, toast, startCards, endCards, refit } from './ui.js';
 import { renderPoker, resetPokerActions } from './ui-poker.js';
 import { renderDice, resetDiceActions } from './ui-dice.js';
 import { renderBank, openBank } from './ui-bank.js';
+import { renderBar, openBar } from './ui-bar.js';
 import { renderFloor } from './ui-floor.js';
 import { decide, isBot, BOT_NAMES } from './bot.js';
-import { LOOKS, LOOK_NAMES, person, avatar } from './sprites.js';
+import { LOOKS, LOOK_NAMES, person, avatar, intern } from './sprites.js';
+import { play, isMuted, setMuted } from './sound.js';
 
 // One renderer per game; `table` is the id of its markup in index.html. Stud draws on the Hold'em table.
 const SCREENS = {
@@ -26,7 +28,7 @@ const app = {
 	mySeat: -1,
 	view: null,
 	shownTable: null,
-	autoDeals: new Map(), // host: table id -> timeout handle
+	deals: new Map(), // host: table id -> the dealer's timeout handle
 	jailWake: 0,
 	jailHandle: null,
 	lastCallHandle: null,
@@ -138,7 +140,7 @@ function startHosting(name, tries) {
 			app.mySeat = R.addPlayer(app.room, 'host', name, app.look);
 			app.room.host = app.mySeat;
 			enterRoom();
-			setupDrawer();
+			setupHost();
 			window.addEventListener('beforeunload', (e) => {
 				e.preventDefault();
 				e.returnValue = '';
@@ -273,29 +275,52 @@ function manageTimers() {
 	clearTimeout(app.lastCallHandle);
 	if (room.lastCall) app.lastCallHandle = setTimeout(publish, Math.max(0, room.lastCall.at + R.LAST_CALL_MS - Date.now()) + 50);
 
-	const ids = new Set(room.tables.map((t) => t.id));
-	for (const [id, h] of app.autoDeals) if (!ids.has(id)) { clearTimeout(h); app.autoDeals.delete(id); }
-
+	// No turn timers: only the dealers wait on a clock, between hands.
 	for (const t of room.tables) {
-		// No turn timers: only autodeal waits on a clock.
-		const { G } = t;
-		const ready = R.autoDealReady(room, t);
-		if (ready && !app.autoDeals.has(t.id)) {
-			app.autoDeals.set(t.id, setTimeout(() => {
-				app.autoDeals.delete(t.id);
-				if (room.tables.includes(t) && R.autoDealReady(room, t)) hostDo(() => R.deal(room, t.id));
-			}, G.autoDealMs));
-		} else if (!ready && app.autoDeals.has(t.id)) {
-			clearTimeout(app.autoDeals.get(t.id));
-			app.autoDeals.delete(t.id);
+		const ms = R.dealIn(room, t);
+		if (ms >= 0 && !app.deals.has(t.id)) {
+			app.deals.set(t.id, setTimeout(() => {
+				app.deals.delete(t.id);
+				if (R.dealIn(room, t) >= 0) hostDo(() => R.deal(room, t.id));
+			}, ms));
+		} else if (ms < 0 && app.deals.has(t.id)) {
+			clearTimeout(app.deals.get(t.id));
+			app.deals.delete(t.id);
 		}
 	}
 }
 
-// ---------- host panel ----------
+// ---------- the side panel ----------
 
-function setupDrawer() {
-	$('host-btn').hidden = false;
+// Open or folded, remembered between visits. On narrow screens it slides over the game.
+const PANEL_KEY = 'casinonight-panel';
+function setPanel(open, remember = true) {
+	$('side').hidden = !open;
+	$('panel-btn').setAttribute('aria-expanded', String(open));
+	$('panel-btn').textContent = open ? 'Hide panel' : 'Show panel';
+	$('game').classList.toggle('panel-open', open);
+	if (remember) store.set(PANEL_KEY, open ? 'open' : 'closed');
+	refit();
+}
+setPanel(store.get(PANEL_KEY) !== 'closed' && innerWidth > 900, false);
+$('panel-btn').addEventListener('click', () => setPanel($('side').hidden));
+
+function syncMute() {
+	const b = $('mute-btn');
+	b.textContent = isMuted() ? '🔇' : '🔊';
+	b.setAttribute('aria-pressed', String(isMuted()));
+	b.title = isMuted() ? 'Sound off: click to turn it on' : 'Sound on: click to mute';
+}
+syncMute();
+$('mute-btn').addEventListener('click', () => {
+	setMuted(!isMuted());
+	syncMute();
+	play('chips');
+});
+
+// The host's block at the bottom of the side panel.
+function setupHost() {
+	$('host-box-panel').hidden = false;
 	const sel = $('cut');
 	for (const x of [0, 0.02, 0.05, 0.1, 0.15, 0.2]) sel.append(new Option(Math.round(x * 100) + '%', x));
 	sel.value = String(app.room.bank.settings.garnish);
@@ -308,22 +333,6 @@ function setupDrawer() {
 	});
 }
 
-function openDrawer(on) {
-	$('drawer').hidden = !on;
-	$('host-btn').setAttribute('aria-expanded', String(on));
-	if (on) $('bot-table').focus();
-}
-$('host-btn').addEventListener('click', () => openDrawer($('drawer').hidden));
-$('close-drawer').addEventListener('click', () => {
-	openDrawer(false);
-	$('host-btn').focus();
-});
-document.addEventListener('keydown', (e) => {
-	if (e.key === 'Escape' && !$('drawer').hidden) {
-		openDrawer(false);
-		$('host-btn').focus();
-	}
-});
 $('copy-link').addEventListener('click', async () => {
 	try {
 		await navigator.clipboard.writeText(inviteLink());
@@ -333,16 +342,16 @@ $('copy-link').addEventListener('click', async () => {
 	}
 });
 
-function renderDrawer(v) {
+function renderHost(v) {
 	if (app.mode !== 'host') return;
 	const sel = $('bot-table');
 	const keep = sel.value;
-	sel.replaceChildren(new Option('Wherever it likes', ''), ...v.tables.filter((t) => !t.duel).map((t) => new Option(`${t.title} (${t.seated.length}/${t.max})`, t.id)));
+	sel.replaceChildren(new Option('Wherever it likes', ''), ...v.tables.map((t) => new Option(`${t.title} (${t.seated.length}/${t.max})`, t.id)));
 	sel.value = [...sel.options].some((o) => o.value === keep) ? keep : '';
 	$('remove-bots').disabled = !v.players.some((p) => p && p.bot);
 	$('cut').value = String(v.bank.garnish);
 	const end = $('end-night');
-	end.textContent = v.ended ? 'Keep playing' : v.lastCall ? 'Last call is on' : 'End the night';
+	end.textContent = v.ended ? 'Keep playing' : v.lastCall ? 'Last call is on' : 'Last call';
 	end.disabled = v.lastCall;
 	$('end-note').textContent = v.ended
 		? 'The night is over. Reopen the tables to keep playing.'
@@ -397,6 +406,16 @@ const ctx = () => ({
 	removeSeat: (i) => hostDo(() => R.removeSeat(app.room, i)),
 });
 
+// Walk to the Bank: from a table you stand up first (after the hand), then the window opens on the floor.
+function walkToBank() {
+	const v = app.view;
+	if (v.at && v.bank.me.broke) {
+		app.bankOnFloor = true;
+		send({ t: 'leave' });
+		toast('You stand up and walk to the Bank window.');
+	} else if (!openBank()) toast("The Bank is for players who are out of cash, owe money or are asked for some. There's nothing for you there now.");
+}
+
 $('leave-table').addEventListener('click', () => {
 	const v = app.view;
 	if (v.watching) send({ t: 'unwatch' });
@@ -422,17 +441,27 @@ function render(v) {
 		app.shownTable = null;
 		document.title = 'The floor · Casino Night';
 		renderFloor(v, floorHandlers);
-		renderTableList(v);
-		renderPeople(v);
-		renderStandings(v);
 	}
+	renderTableList(v);
+	renderAsks(v);
+	renderMoney(v);
+	renderPeople(v);
+	renderStandings(v);
 	renderBank(v, send);
-	// Broke at a table: the Bank is on the floor, so say so once.
+	renderBar(v, send);
+	// Walked off a table to the Bank: open it once we're on the floor.
+	if (app.bankOnFloor && !v.at) {
+		app.bankOnFloor = false;
+		openBank();
+	}
+	// Broke at a table: say once where to go.
 	const broke = !!(v.bank && v.bank.me && v.bank.me.broke);
-	if (broke && !app.wasBroke && t) toast("You're out of cash. Leave the table and click the Bank on the floor to borrow, gamble or try crime.", 6000);
+	if (broke && !app.wasBroke && t) toast("You're out of cash. Press Walk to the Bank in the side panel to borrow, gamble or try crime.", 6000);
 	app.wasBroke = broke;
+	showFlips(v);
+	sounds(v);
 	renderFinal(v);
-	renderDrawer(v);
+	renderHost(v);
 	refit();
 }
 
@@ -441,14 +470,15 @@ const floorHandlers = {
 	bank() {
 		if (!openBank()) toast("The Bank is for players who are out of cash. Come back when you're broke.");
 	},
-	bar: () => toast('The bar will sell Hustle cards, Peek and Mulligan. Their prices and rules are still being decided.', 5000),
+	bar: () => openBar(),
 	pick(i) {
 		app.challengeTo = i;
+		if ($('side').hidden) setPanel(true);
 		renderPeople(app.view);
 		const box = $('challenge-box');
 		box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-		const sel = box.querySelector('select');
-		if (sel) sel.focus();
+		const inp = box.querySelector('input');
+		if (inp) inp.focus();
 	},
 };
 
@@ -462,26 +492,25 @@ function renderTopbar(v) {
 	const t = v.ended ? null : v.table;
 	leave.hidden = !t;
 	if (t) leave.textContent = v.watching ? '← Back to the floor' : t.leaving ? 'Stay seated' : '← Leave table';
-	$('where').textContent = !t ? (v.ended ? 'The night is over' : 'On the floor') : v.watching ? `Watching ${t.title} from the rail` : t.leaving ? `${t.title} · you stand up after this hand` : `${t.duel ? 'Heads-up ' : ''}${t.title} · ${t.stakes}`;
+	$('where').textContent = !t ? (v.ended ? 'The night is over' : 'On the floor') : v.watching ? `Watching ${t.title} from the rail` : t.leaving ? `${t.title} · you stand up after this hand` : `${t.title} · ${t.stakes}`;
 }
 
-// Last call, and heads-up challenges for you or from you.
+// Last call, and coin-flip challenges for you or from you.
 function renderBanner(v) {
 	const box = $('banner');
 	box.replaceChildren();
 	if (v.lastCall) box.append(el('span', 'call', 'Last call: every table plays one more hand, then the night is over.'));
 	for (const c of v.challenges) {
-		const game = v.games.find((x) => x.name === c.game).title;
 		const span = el('span', 'duel');
 		if (c.to === v.you) {
-			span.append(`${nameOf(v, c.from)} challenges you to heads-up ${game}. `);
+			span.append(`${nameOf(v, c.from)} challenges you to a coin flip for ${fmt(c.stake)}. `);
 			const yes = el('button', 'primary small', 'Accept');
 			yes.addEventListener('click', () => send({ t: 'answer', id: c.id, yes: true }));
 			const no = el('button', 'small', 'Decline');
 			no.addEventListener('click', () => send({ t: 'answer', id: c.id, yes: false }));
 			span.append(yes, ' ', no);
 		} else {
-			span.append(`You challenged ${nameOf(v, c.to)} to ${game}. Waiting… `);
+			span.append(`You challenged ${nameOf(v, c.to)} to a coin flip for ${fmt(c.stake)}. Waiting… `);
 			const no = el('button', 'small', 'Withdraw');
 			no.addEventListener('click', () => send({ t: 'answer', id: c.id, yes: false }));
 			span.append(no);
@@ -495,21 +524,24 @@ function renderTableList(v) {
 	const list = $('table-list');
 	list.replaceChildren();
 	for (const t of v.tables) {
-		const li = el('li', t.hot ? 'hot' : '');
-		const names = t.seated.map((i) => nameOf(v, i)).join(', ') || 'Nobody yet';
+		const here = t.id === v.at || t.id === v.watching;
+		const li = el('li', (t.hot ? 'hot' : '') + (here ? ' here' : ''));
+		const names = t.seated.map((i) => (i === v.you ? 'You' : nameOf(v, i))).join(', ') || 'Nobody yet';
 		const text = el('div', 'tl-text');
-		text.append(el('b', '', t.duel ? `Heads-up ${t.title}` : t.title), el('small', '', `${t.stakes} · ${t.seated.length}/${t.max} · ${names}${t.pot ? ` · pot ${fmt(t.pot)}` : ''}${t.allIn ? ' · all in!' : ''}`));
+		const step = t.level ? ` · step ${t.level + 1}/${t.levels}` : '';
+		text.append(el('b', '', t.title), el('small', '', `${t.stakes}${step} · ${t.seated.length}/${t.max} · ${names}${t.pot ? ` · pot ${fmt(t.pot)}` : ''}${t.allIn ? ' · all in!' : ''}`));
+		if (t.watchers.length) text.append(el('small', '', `Watching: ${t.watchers.map((i) => nameOf(v, i)).join(', ')}`));
 		const btns = el('div', 'tl-btns');
-		if (!t.duel) {
+		// From a table you can only look; on the floor you can sit or watch.
+		if (!v.at && !here) {
 			const sit = el('button', 'primary small', 'Sit down');
 			sit.disabled = t.seated.length >= t.max || v.lastCall || v.ended;
 			sit.addEventListener('click', () => send({ t: 'sit', table: t.id }));
-			btns.append(sit);
-		}
-		const watch = el('button', 'small', 'Watch');
-		watch.disabled = v.ended;
-		watch.addEventListener('click', () => send({ t: 'watch', table: t.id }));
-		btns.append(watch);
+			const watch = el('button', 'small', 'Watch');
+			watch.disabled = v.ended;
+			watch.addEventListener('click', () => send({ t: 'watch', table: t.id }));
+			btns.append(sit, watch);
+		} else if (here) btns.append(el('small', 'here-tag', v.at ? 'you sit here' : 'watching'));
 		li.append(text, btns);
 		list.append(li);
 	}
@@ -533,24 +565,33 @@ function renderPeople(v) {
 		const loan = p.loaned ? ` 💸 ${fmt(p.loaned)}` : '';
 		li.append(avatar(p, p.connected ? 'still' : 'nap', 'list' + i), el('span', 'who', `${p.name}${i === v.you ? ' (you)' : ''}${p.connected ? '' : ' · away'}`), el('small', '', `${whereText(v, p)} · 💵 ${fmt(p.stack - p.loaned)}${loan}`));
 		if (i !== v.you && canChallenge && p.connected) {
-			const b = el('button', 'small', 'Challenge');
+			const b = el('button', 'small', 'Flip');
+			b.title = `Challenge ${p.name} to a coin flip`;
 			b.addEventListener('click', () => floorHandlers.pick(i));
 			li.append(b);
 		}
 		list.append(li);
 	});
 	const box = $('challenge-box');
-	box.replaceChildren();
 	const p = v.players[app.challengeTo];
-	if (!canChallenge || !p || app.challengeTo === v.you) return;
+	const open = canChallenge && p && app.challengeTo !== v.you;
+	// Keep the form as it is while you're typing a stake: bots redraw the screen all the time.
+	const key = open ? String(app.challengeTo) : '';
+	if (open && box.dataset.key === key && box.contains(document.activeElement)) return;
+	box.dataset.key = key;
+	box.replaceChildren();
+	if (!open) return;
 	const form = el('div', 'challenge');
-	const sel = el('select');
-	sel.id = 'duel-game';
-	sel.setAttribute('aria-label', 'Game');
-	for (const g of v.games) sel.append(new Option(g.title, g.name));
-	const go = el('button', 'primary small', `Challenge ${p.name}`);
+	const me = v.players[v.you];
+	const stake = el('input', 'num');
+	Object.assign(stake, { type: 'number', min: 1, max: me.stack, step: 10, id: 'flip-stake', inputMode: 'numeric' });
+	stake.value = app.flipStake = Math.min(app.flipStake || 100, me.stack) || 1;
+	stake.setAttribute('aria-label', 'Stake');
+	stake.addEventListener('input', () => (app.flipStake = Math.max(1, Math.floor(Number(stake.value) || 1))));
+	const go = el('button', 'primary small', `Flip ${p.name}`);
+	go.disabled = me.stack < 1;
 	go.addEventListener('click', () => {
-		send({ t: 'challenge', to: app.challengeTo, game: sel.value });
+		send({ t: 'challenge', to: app.challengeTo, stake: app.flipStake });
 		app.challengeTo = -1;
 		renderPeople(app.view);
 	});
@@ -559,7 +600,8 @@ function renderPeople(v) {
 		app.challengeTo = -1;
 		renderPeople(app.view);
 	});
-	form.append(el('span', '', `Heads-up with ${p.name}:`), sel, go, cancel);
+	form.append(el('span', '', `Coin flip with ${p.name} for`), stake, go, cancel);
+	form.append(el('small', 'hint', 'If they accept, the coin flips at once: the winner takes both stakes.'));
 	box.append(form);
 }
 
@@ -581,6 +623,62 @@ function renderStandings(v) {
 		list.append(li);
 	}
 	$('records').textContent = records(v).join(' · ');
+}
+
+// Broke players asking the room for money: Offer opens the Bank window's form, No answers at once.
+function renderAsks(v) {
+	const b = v.bank;
+	const asks = b && b.me ? b.requests.filter((r) => r.seat !== v.you && v.players[r.seat]) : [];
+	$('asks-box').hidden = !asks.length;
+	const list = $('asks');
+	list.replaceChildren();
+	for (const r of asks) {
+		const li = el('li', '');
+		const offered = b.offers.some((o) => o.from === v.you && o.to === r.seat);
+		const said = r.no.includes(v.you);
+		li.append(el('span', 'who', `${nameOf(v, r.seat)} wants ${fmt(r.amount)}`));
+		const btns = el('span', 'btns');
+		if (offered) btns.append(el('small', '', 'you offered'));
+		else if (said) btns.append(el('small', '', 'you said No'));
+		else {
+			const offer = el('button', 'primary small', 'Offer');
+			offer.disabled = b.me.broke || b.me.cash < 2;
+			offer.addEventListener('click', () => {
+				if (!openBank()) toast('You need cash of your own to lend.');
+			});
+			const no = el('button', 'small', 'No');
+			no.addEventListener('click', () => send({ t: 'decline', to: r.seat }));
+			btns.append(offer, no);
+		}
+		li.append(btns);
+		list.append(li);
+	}
+}
+
+// Your loan and debts, with the way to the Bank.
+function renderMoney(v) {
+	const b = v.bank;
+	const box = $('money');
+	if (!b || !b.me) return;
+	const me = b.me;
+	const mine = b.seats[v.you] || { debts: [] };
+	const lines = [];
+	if (me.loan) lines.push(`${fmt(me.loan.owed)} to ${me.loan.from}${me.loan.kind === 'gamble' ? ' (a gamble)' : ''}`);
+	for (const d of mine.debts) lines.push(`${fmt(d.amount)} to ${d.to} (debt)`);
+	const show = me.broke || lines.length || me.owedTo || (mine.jailMs > 0);
+	$('money-box').hidden = !show;
+	if (!show) return;
+	box.replaceChildren();
+	if (me.broke) box.append(el('p', 'broke-note', me.overLimit ? `You're out of cash and owe more than ${fmt(b.limit)}: nobody lends to you. Crime is still open.` : "You're out of cash."));
+	if (lines.length) {
+		const ul = el('ul', 'debts');
+		for (const l of lines) ul.append(el('li', '', l));
+		box.append(ul);
+	}
+	if (me.owedTo) box.append(el('p', 'hint', `Others owe you ${fmt(me.owedTo)}.`));
+	const go = el('button', me.broke ? 'primary small' : 'small', 'Walk to the Bank');
+	go.addEventListener('click', walkToBank);
+	box.append(go);
 }
 
 function records(v) {
@@ -608,33 +706,74 @@ function renderTable(v) {
 	sc.render(v, ctx());
 	endCards();
 	for (const x of Object.values(SCREENS)) if (x.deal !== sc.deal) $(x.deal).replaceChildren();
-	renderDealBox(v, $(sc.deal));
+	renderDealer(v, $(sc.deal));
+	renderHustle(v);
 	renderRail(v);
-	// A slim strip of the standings, so you know where you are without leaving.
-	$('strip').textContent = v.standings.slice(0, 5).map((p, k) => `${k + 1}. ${p.name}${p.seat === v.you ? ' (you)' : ''} ${signed(p.net)}`).join('  ·  ');
 }
 
-// The Deal button sits in the middle of the felt; only the dealer can press it.
-function renderDealBox(v, box) {
+// The dealer, an intern behind the table, deals on their own. Between hands they say when the next one comes.
+const DEALER = 'raccoon';
+function renderDealer(v, box) {
 	const t = v.table;
-	const live = t.live;
+	if (!box.querySelector('.spr')) {
+		const who = intern(DEALER);
+		who.classList.add('dealer-sprite');
+		box.replaceChildren(who, el('small', 'deal-note'));
+		box.title = 'The dealer deals every hand by themselves.';
+	}
+	const note = box.querySelector('.deal-note');
+	const key = `${t.id}:${v.handNo ?? v.roundNo}`;
+	if (t.live || t.dealIn < 0) app.nextDeal = null;
+	else if (!app.nextDeal || app.nextDeal.key !== key) app.nextDeal = { key, at: Date.now() + t.dealIn };
+	const players = t.seated.length;
+	let text = 'Dealer';
+	if (v.lastCall && t.last !== 'one' && !t.live) text = 'Last call: this table is done.';
+	else if (t.live) text = t.nextStep && t.nextStep <= 3 ? `Stakes go up in ${t.nextStep} hand${t.nextStep > 1 ? 's' : ''}` : 'Dealer';
+	else if (app.nextDeal) text = `Next ${v.game === 'dice' ? 'round' : 'hand'} in ${Math.max(1, Math.ceil((app.nextDeal.at - Date.now()) / 1000))} s`;
+	else if (players < 2) text = 'Waiting for a second player';
+	else text = 'Waiting for players with chips';
+	note.textContent = text;
+}
+// The countdown ticks between redraws.
+setInterval(() => {
+	if (app.view && app.view.table && app.nextDeal) {
+		const sc = SCREENS[app.view.game];
+		if (sc) renderDealer(app.view, $(sc.deal));
+	}
+}, 500);
+
+// Hustle cards you can play right now at Stud: Peek at someone, or a Mulligan on 3rd street.
+function renderHustle(v) {
+	let box = $('hustle');
+	if (!box) {
+		box = el('div', 'hustle');
+		box.id = 'hustle';
+		$('actions').after(box);
+	}
 	box.replaceChildren();
-	if (live) return;
-	const iDeal = t.dealer === v.you;
-	const b = el('button', 'deal', v.dealLabel || 'Deal');
-	b.disabled = !t.canDeal;
-	b.addEventListener('click', () => send({ t: 'deal' }));
-	const auto = toggle('Autodeal', t.autoDeal, (on) => send({ t: 'autodeal', on }));
-	auto.classList.add('auto');
-	auto.querySelector('input').disabled = !iDeal;
-	const note = el('small', 'deal-note');
-	const dealerName = t.dealer >= 0 ? nameOf(v, t.dealer) : '';
-	if (v.lastCall && t.last !== 'one') note.textContent = 'Last call: this table is done.';
-	else if (iDeal) note.textContent = t.canDeal ? (t.autoDeal && (v.handNo || v.roundNo) ? 'You hold the dealer chip. The next hand starts on its own.' : 'You hold the dealer chip.') : 'You hold the dealer chip. Waiting for players.';
-	else if (dealerName) note.textContent = `${dealerName} holds the dealer chip${t.autoDeal && (v.handNo || v.roundNo) ? '. Autodeal is on' : ''}.`;
-	if (iDeal || !v.watching) box.append(b, auto);
-	box.append(note);
-	box.title = 'The dealer chip goes to whoever sat down first, then to whoever has been seated longest.';
+	const H = v.hustle;
+	const cards = v.cards || {};
+	if (!H) {
+		const carry = [cards.peek && 'Peek', cards.mull && 'Mulligan'].filter(Boolean);
+		if (carry.length && !v.watching) box.append(el('small', 'hint', `You carry: ${carry.join(' and ')}.${v.game === 'stud' ? '' : v.game === 'dice' && cards.mull ? ' A Mulligan lets you re-roll a craps on the come-out.' : ''}`));
+		return;
+	}
+	if (H.peek) {
+		box.append(el('span', 'label', 'Peek at'));
+		for (const j of H.peek) {
+			const b = el('button', 'small', nameOf(v, j));
+			b.addEventListener('click', () => send({ t: 'peek', table: v.at, seat: j }));
+			box.append(b);
+		}
+	}
+	if (H.mull) {
+		box.append(el('span', 'label', 'Mulligan: swap'));
+		H.mull.forEach((k) => {
+			const b = el('button', 'small', `face-down card ${k + 1}`);
+			b.addEventListener('click', () => send({ t: 'mulligan', table: v.at, card: k }));
+			box.append(b);
+		});
+	}
 }
 
 function renderRail(v) {
@@ -645,7 +784,7 @@ function renderRail(v) {
 	if (leaving.length) parts.push(`${leaving.join(', ')} ${leaving.length > 1 ? 'stand' : 'stands'} up after this hand`);
 	const line = $('rail-line');
 	line.replaceChildren(parts.join(' · '));
-	if (v.watching && !t.duel && t.seated.length < t.max && !v.lastCall) {
+	if (v.watching && t.seated.length < t.max && !v.lastCall) {
 		const sit = el('button', 'primary small', 'Sit down');
 		sit.addEventListener('click', () => send({ t: 'sit', table: t.id }));
 		line.append(' ', sit);
@@ -680,6 +819,42 @@ function renderFinal(v) {
 		back.addEventListener('click', () => send({ t: 'resume' }));
 		actions.append(back, ' ', look);
 	} else actions.append(el('p', 'hint', 'Thanks for playing. The host can reopen the tables.'), look);
+}
+
+// A coin flip you were in: a coin spins over the screen, then says who won. Each flip shows once.
+function showFlips(v) {
+	const seen = (app.flipsSeen = app.flipsSeen || new Set());
+	const fresh = v.flips.filter((f) => !seen.has(f.id));
+	v.flips.forEach((f) => seen.add(f.id));
+	if (!app.flipsReady) {
+		app.flipsReady = true; // flips from before this page opened don't replay
+		return;
+	}
+	const f = fresh[fresh.length - 1];
+	if (!f) return;
+	const won = f.winner === v.you;
+	const other = nameOf(v, f.a === v.you ? f.b : f.a);
+	const coin = $('coin');
+	coin.replaceChildren(el('div', 'coin'), el('p', '', won ? `You win ${fmt(f.stake)} from ${other}!` : `${other} wins your ${fmt(f.stake)}.`));
+	coin.className = 'coin-flip ' + (won ? 'won' : 'lost');
+	coin.hidden = false;
+	play('coin');
+	setTimeout(() => play(won ? 'win' : 'lose'), 900);
+	clearTimeout(app.coinHandle);
+	app.coinHandle = setTimeout(() => (coin.hidden = true), 3200);
+}
+
+// Sounds from what changed since the last view: bets go in, dice roll, a pot you won.
+function sounds(v) {
+	const was = app.heard || {};
+	const t = v.ended ? null : v.table;
+	const now = { table: t && t.id, pot: t ? t.pot : 0, hand: v.handNo ?? v.roundNo, rolls: v.round && v.round.rolls ? v.round.rolls.length : 0, stack: v.players[v.you] ? v.players[v.you].stack : 0, live: t && t.live };
+	app.heard = now;
+	if (!t || was.table !== now.table) return;
+	if (now.hand !== was.hand && now.live) play('deal');
+	else if (now.rolls > (was.rolls || 0) && now.hand === was.hand) play('dice');
+	else if (now.pot > was.pot && now.hand === was.hand) play('chips');
+	if (was.live && !now.live && now.stack > was.stack) setTimeout(() => play('win'), 300);
 }
 
 function showOverlay(text) {
