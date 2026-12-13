@@ -103,6 +103,21 @@ test('timeouts: no bet passes the dice, betting closes, the dice roll themselves
 	eq(stacks(g), [1000, 1010, 990]);
 });
 
+test('no clock: once someone bets against them, the shooter may roll without waiting', () => {
+	const g = table([1000, 1000, 1000], [[5, 6]]);
+	D.startRound(g);
+	D.act(g, 0, 'stake', 100);
+	eq(D.legalMoves(g, 0), null, 'nothing covered yet: wait');
+	D.act(g, 1, 'fade', 40);
+	eq(D.legalMoves(g, 0), { close: true });
+	D.act(g, 0, 'close');
+	eq(g.r.phase, 'roll');
+	eq(g.r.line, 40);
+	eq(D.legalMoves(g, 2), null, 'betting is closed');
+	D.act(g, 0, 'roll');
+	eq(stacks(g), [1040, 960, 1000]);
+});
+
 test('a shooter who leaves mid-roll: the dice finish the round', () => {
 	const g = table([1000, 1000], [[2, 2], [1, 1], [3, 4]]);
 	D.startRound(g);

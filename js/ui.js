@@ -74,3 +74,83 @@ export function seatOrder(seats, you) {
 	}
 	return order;
 }
+
+// ---------- chips ----------
+
+// Chip colours by value, biggest first.
+const DENOMS = [[1000, 'k'], [500, 'p'], [100, 'b'], [25, 'g'], [5, 'r'], [1, 'w']];
+const MAX_PER_COL = 10;
+const MAX_COLS = 5;
+export const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function breakdown(amount) {
+	let left = Math.max(0, Math.floor(amount));
+	const out = [];
+	for (const [d, c] of DENOMS) {
+		const n = Math.floor(left / d);
+		left -= n * d;
+		if (n) out.push([d, c, n]);
+	}
+	return out.slice(0, MAX_COLS);
+}
+
+// What each named stack showed last time, so only the chips that were added drop in.
+const shownChips = new Map();
+
+// Fills `box` with columns of chips worth `amount`. `key` names the stack across redraws
+// (the pot, a seat's bet); new chips drop in. Without a key nothing animates.
+export function setChips(box, amount, key) {
+	const old = (key && shownChips.get(key)) || {};
+	if (key && old.amount === amount && box.childElementCount) return;
+	const counts = { amount };
+	box.replaceChildren();
+	box.classList.add('chips');
+	for (const [d, c, n] of breakdown(amount)) {
+		const col = el('span', 'col');
+		col.title = `${n} × ${fmt(d)}`;
+		const shown = Math.min(n, MAX_PER_COL);
+		const before = key ? (old[d] ?? (old.amount == null ? shown : 0)) : shown;
+		counts[d] = shown;
+		for (let k = 0; k < shown; k++) {
+			const chip = el('i', 'chip c-' + c);
+			if (k >= before && !reduceMotion()) {
+				chip.classList.add('drop');
+				chip.style.animationDelay = (k - before) * 45 + 'ms';
+			}
+			col.append(chip);
+		}
+		box.append(col);
+	}
+	if (key) shownChips.set(key, counts);
+}
+
+// Forget what the stacks whose key starts with `prefix` showed. With `empty`, they count as
+// having been empty, so their next chips drop in (a new hand); without, nothing animates
+// until they change again (a table just opened).
+export function forgetChips(prefix, empty = false) {
+	for (const k of [...shownChips.keys()]) if (k.startsWith(prefix)) shownChips.delete(k);
+	if (empty) shownChips.set(prefix, { amount: 0 });
+}
+
+// A copy of a chip stack slides from one point to another inside `box` and disappears.
+// Points are in pixels from the box's top left corner.
+export function flyChips(box, amount, from, to, { delay = 0, duration = 650 } = {}) {
+	if (!amount || reduceMotion()) return;
+	const g = el('div', 'chips ghost');
+	setChips(g, amount);
+	g.style.left = from.x + 'px';
+	g.style.top = from.y + 'px';
+	box.append(g);
+	const a = g.animate(
+		[{ transform: 'translate(-50%, -50%)' }, { transform: `translate(calc(-50% + ${to.x - from.x}px), calc(-50% + ${to.y - from.y}px))`, opacity: 0.85 }],
+		{ duration, delay, easing: 'cubic-bezier(.5, 0, .3, 1)', fill: 'both' },
+	);
+	a.onfinish = () => g.remove();
+}
+
+// The centre of element `e` in pixels from the top left corner of `box`.
+export function centerIn(box, e) {
+	const b = box.getBoundingClientRect();
+	const r = e.getBoundingClientRect();
+	return { x: r.left + r.width / 2 - b.left, y: r.top + r.height / 2 - b.top };
+}

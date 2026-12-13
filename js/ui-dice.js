@@ -1,9 +1,10 @@
 // Street Dice table and action bar, written so a first-timer can follow along.
-import { $, el, fmt } from './ui.js';
+import { $, el, fmt, setChips, forgetChips, flyChips, centerIn } from './ui.js';
 
 const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 let actionsKey = '';
 let lastRoll = '';
+let lastPot = { roundNo: null, paid: null };
 
 function die(n, tumble) {
 	const d = el('div', 'die' + (tumble ? ' tumble' : ''));
@@ -13,7 +14,7 @@ function die(n, tumble) {
 
 const name = (v, i) => (i === v.you ? 'You' : v.seats[i] ? v.seats[i].name : v.players[i] ? v.players[i].name : 'Someone');
 
-// ctx: { isHost, turnEnds, act(move, amount), removeSeat(i) }
+// ctx: { isHost, act(move, amount), removeSeat(i) }
 export function renderDice(v, ctx) {
 	const r = v.round;
 	const live = r && r.phase !== 'done';
@@ -64,8 +65,7 @@ export function renderDice(v, ctx) {
 	}
 	lastRoll = rollKey;
 
-	const timer = $('d-timer');
-	timer.hidden = !(live && ctx.turnEnds);
+	renderPot(v);
 
 	// The bets, one line each.
 	const bets = $('d-bets');
@@ -119,6 +119,37 @@ export function renderDice(v, ctx) {
 	});
 
 	renderActions(v, ctx);
+}
+
+// The money on the felt: the shooter's bet on one side, the bets against it on the other.
+// When the dice decide, the losing side's chips slide over to the winning side.
+function renderPot(v) {
+	const r = v.round;
+	if (v.roundNo !== lastPot.roundNo && lastPot.roundNo != null) {
+		forgetChips('d:for', true);
+		forgetChips('d:against', true);
+	}
+	const settled = r && r.phase === 'done' && r.result && !r.result.void;
+	const pot = $('d-pot');
+	pot.hidden = !(r && (r.line || settled));
+	let mine = 0;
+	let theirs = 0;
+	if (settled) (r.result.win ? (mine = 2 * r.line) : (theirs = 2 * r.line));
+	else if (r && r.phase !== 'done') [mine, theirs] = [r.line, r.covered];
+	const forBox = $('d-chips-for');
+	const againstBox = $('d-chips-against');
+	const felt = pot.closest('.dice-felt');
+	if (settled && lastPot.paid !== v.roundNo && lastPot.roundNo === v.roundNo && !pot.hidden) {
+		const [from, to] = r.result.win ? [againstBox, forBox] : [forBox, againstBox];
+		flyChips(felt, r.line, centerIn(felt, from), centerIn(felt, to), { delay: 350, duration: 600 });
+	}
+	setChips(forBox, mine, 'd:for');
+	setChips(againstBox, theirs, 'd:against');
+	const you = r && r.shooter === v.you;
+	$('d-for').textContent = r ? `${you ? 'Your' : `${name(v, r.shooter)}'s`} bet${mine ? ` · ${fmt(mine)}` : ''}` : '';
+	$('d-against').textContent = r ? `Against${theirs ? ` · ${fmt(theirs)}` : ''}` : '';
+	if (settled) lastPot.paid = v.roundNo;
+	lastPot.roundNo = v.roundNo;
 }
 
 function resultText(v, r) {
@@ -204,6 +235,10 @@ function renderActions(v, ctx) {
 			p.set(max);
 			box.append(el('div', 'hint', `You win if ${sh} rolls craps now, or a 7 before the point.`), p.wrap, pass);
 		} else box.append(pass);
+	} else if (L.close) {
+		const b = el('button', 'raise-go roll', 'Roll now');
+		b.addEventListener('click', () => ctx.act('close'));
+		box.append(el('div', 'hint', `${fmt(r.covered)} of your ${fmt(r.line)} is covered. Roll now, or wait for the others to bet or pass. What isn't covered comes back to you.`), b);
 	} else if (L.roll) {
 		const b = el('button', 'raise-go roll', r.point === null ? 'Roll the come-out' : `Roll for the ${r.point}`);
 		b.addEventListener('click', () => ctx.act('roll'));
@@ -213,4 +248,6 @@ function renderActions(v, ctx) {
 
 export function resetDiceActions() {
 	actionsKey = '';
+	lastPot = { roundNo: null, paid: null };
+	forgetChips('d:');
 }
