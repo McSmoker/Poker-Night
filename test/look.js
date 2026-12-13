@@ -18,7 +18,7 @@ if (screen === 'lobby') {
 const { renderFloor } = await import('../js/ui-floor.js');
 const { renderPoker } = await import('../js/ui-poker.js');
 const { renderDice } = await import('../js/ui-dice.js');
-const { renderBank } = await import('../js/ui-bank.js');
+const { renderBank, openBank } = await import('../js/ui-bank.js');
 
 const r = R.newRoom();
 const people = [['Sam', 'berry'], ['Alex', 'kuma'], ['Jo', 'plum'], ['Rin', 'jazz'], ['Max', 'pops'], ['Lee', 'mochi'], ['Kit', 'ribbit'], ['Ash', 'biscuit']];
@@ -74,4 +74,5 @@ if (t) {
 	endCards();
 } else if (screen === 'floor') renderFloor(v, { sit() {}, bank() {}, bar() {}, pick() {} });
 renderBank(v, () => {});
+if (screen === 'bank' || screen === 'jail') openBank();
 document.body.dataset.ready = '1';

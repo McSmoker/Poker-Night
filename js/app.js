@@ -5,7 +5,7 @@ import { makeCode, cleanCode, hostTable, joinTable } from './net.js';
 import { $, el, fmt, toggle, toast, startCards, endCards } from './ui.js';
 import { renderPoker, resetPokerActions } from './ui-poker.js';
 import { renderDice, resetDiceActions } from './ui-dice.js';
-import { renderBank } from './ui-bank.js';
+import { renderBank, openBank } from './ui-bank.js';
 import { renderFloor } from './ui-floor.js';
 import { decide, isBot, BOT_NAMES } from './bot.js';
 import { LOOKS, LOOK_NAMES, person, avatar } from './sprites.js';
@@ -427,6 +427,10 @@ function render(v) {
 		renderStandings(v);
 	}
 	renderBank(v, send);
+	// Broke at a table: the Bank is on the floor, so say so once.
+	const broke = !!(v.bank && v.bank.me && v.bank.me.broke);
+	if (broke && !app.wasBroke && t) toast("You're out of cash. Leave the table and click the Bank on the floor to borrow, gamble or try crime.", 6000);
+	app.wasBroke = broke;
 	renderFinal(v);
 	renderDrawer(v);
 }
@@ -434,9 +438,7 @@ function render(v) {
 const floorHandlers = {
 	sit: (id) => send({ t: 'sit', table: id }),
 	bank() {
-		const b = $('bank');
-		if (b.hidden) toast("The Bank is for players who are out of cash. Come back when you're broke.");
-		else b.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		if (!openBank()) toast("The Bank is for players who are out of cash. Come back when you're broke.");
 	},
 	bar: () => toast('The bar will sell Hustle cards, Peek and Mulligan. Their prices and rules are still being decided.', 5000),
 	pick(i) {
