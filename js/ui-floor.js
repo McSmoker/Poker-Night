@@ -1,7 +1,7 @@
 // The casino floor, seen from above, drawn with the pixel art: one table per game (and any
 // heads-up tables), the Bank window, the standings board, the bar and the jail. Everyone is a
 // sprite: at their table, on the rail when they watch, napping in jail, or on the walkway.
-// The floor is a fixed 1000×700 stage scaled to fit its box.
+// The floor is a fixed 1000×760 stage scaled to fit its box.
 import { $, el, fmt } from './ui.js';
 import { avatar, intern, cat } from './sprites.js';
 
@@ -126,7 +126,8 @@ export function renderFloor(v, handlers) {
 	if (!stage) {
 		stage = el('div', 'stage');
 		box.append(stage);
-		new ResizeObserver(() => fit(box, stage)).observe(box);
+		new ResizeObserver(() => requestAnimationFrame(() => fit(box, stage))).observe(box);
+		addEventListener('resize', () => fit(box, stage));
 	}
 	stage.setAttribute('aria-label', 'The casino floor, seen from above');
 	stage.setAttribute('role', 'group');
@@ -214,10 +215,14 @@ export function renderFloor(v, handlers) {
 	}
 }
 
+// Fill the box's width, but never taller than the window, so the whole floor is in view.
 function fit(box, stage) {
-	const k = box.clientWidth / W;
-	if (!k) return;
+	const cw = box.clientWidth;
+	if (!cw) return;
+	const room = innerHeight - (box.getBoundingClientRect().top + scrollY) - 24;
+	const k = Math.min(cw / W, Math.max(room, 420) / H);
 	stage.style.transform = `scale(${k})`;
+	stage.style.left = Math.max(0, (cw - W * k) / 2) + 'px';
 	box.style.height = H * k + 'px';
 }
 
