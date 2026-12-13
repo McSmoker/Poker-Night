@@ -83,10 +83,19 @@ function poker(v, rnd) {
 	return { move: 'fold' };
 }
 
-function dice(v, rnd) {
+function dice(v, rnd, mem, now) {
 	const L = v.legal;
 	if (!L) return null;
 	if (L.roll) return { move: 'roll' };
+	// Shooting with some of the bet covered: give the others a while, then roll.
+	if (L.close) {
+		const key = v.roundNo;
+		if (mem.closeRound !== key) {
+			mem.closeRound = key;
+			mem.closeAt = now + 12000;
+		}
+		return now >= mem.closeAt ? { move: 'close' } : null;
+	}
 	if (L.stake) return { move: 'stake', amount: Math.min(L.stake.max, L.stake.min * (1 + Math.floor(rnd() * 4))) };
 	if (L.fade && rnd() < 0.7) return { move: 'fade', amount: Math.max(1, Math.min(L.fade.max, Math.round(L.fade.max * (0.3 + rnd() * 0.7)))) };
 	if (L.pass) return { move: 'pass' };
@@ -187,7 +196,7 @@ export function decide(v, { rnd = Math.random, mem = {}, now = Date.now() } = {}
 	const d = dealer(v, mem, now);
 	if (d) return d;
 	if (v.at) {
-		const move = v.game === 'dice' ? dice(v, rnd) : poker(v, rnd);
+		const move = v.game === 'dice' ? dice(v, rnd, mem, now) : poker(v, rnd);
 		return move && { t: 'game', table: v.at, ...move };
 	}
 	return findTable(v, rnd, mem, now);

@@ -588,7 +588,6 @@ export function pokerAdapter(name, title, rules, opts = {}) {
 		leave: (g, i) => setConnected(g, i, false),
 		joined: (g, i) => Object.assign(g.seats[i], handFields()),
 		inPlay,
-		turnKey: (g) => (handLive(g) ? [g.handNo, g.hand.phase, g.hand.toAct, g.hand.currentBet].join(':') : null),
 		timeout(g) {
 			if (!handLive(g)) return;
 			const i = g.hand.toAct;

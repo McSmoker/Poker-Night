@@ -1,7 +1,9 @@
 // Hold'em and Seven Card Stud: the table and the action bar.
-import { $, el, fmt, cardEl, seatOrder } from './ui.js';
+import { $, el, fmt, cardEl, seatOrder, setChips, forgetChips, flyChips, centerIn } from './ui.js';
 
 let actionsKey = '';
+// What the table looked like last time, so chips can move: bets into the pot, the pot to the winner.
+let last = { handNo: null, bets: {}, paid: null };
 
 const cashOf = (v, i) => {
 	const p = v.players && v.players[i];
@@ -9,7 +11,7 @@ const cashOf = (v, i) => {
 	return [v.seats[i].stack - loaned, loaned];
 };
 
-// ctx: { isHost, turnEnds, act(move, amount), removeSeat(i) }
+// ctx: { isHost, act(move, amount), removeSeat(i) }
 export function renderPoker(v, ctx) {
 	const h = v.hand;
 	const done = h && h.phase === 'done';
@@ -32,7 +34,10 @@ export function renderPoker(v, ctx) {
 	const board = $('p-board');
 	board.replaceChildren();
 	if (h) h.board.forEach((c, k) => board.append(cardEl(c, `${v.handNo}b${k}`, { hi: hiCards.has(c) })));
-	const potShown = h ? (done ? h.pot : h.middle) : 0;
+	// The pot as chips in the middle; at the end of the hand they go to the winner.
+	if (v.handNo !== last.handNo && last.handNo != null) forgetChips('p:pot', true);
+	const potShown = h && !done ? h.middle : 0;
+	setChips($('p-chips'), potShown, 'p:pot');
 	$('p-pot').textContent = potShown ? `Pot ${fmt(potShown)}` : '';
 	const result = $('p-result');
 	result.replaceChildren();
@@ -50,10 +55,12 @@ export function renderPoker(v, ctx) {
 	// Seats around the oval with you at the bottom
 	const seatsBox = $('p-seats');
 	seatsBox.replaceChildren();
+	const at = {}; // seat -> where its plate and its bet sit, in % of the table
 	const order = seatOrder(v.seats, v.you);
 	order.forEach((i, k) => {
 		const s = v.seats[i];
 		const a = Math.PI / 2 + (k / order.length) * Math.PI * 2;
+		at[i] = { x: 50 + 43 * Math.cos(a), y: 50 + 41 * Math.sin(a), bx: 50 + 26 * Math.cos(a), by: 50 + 23 * Math.sin(a) };
 		const seat = el('div', 'seat');
 		seat.style.left = 50 + 43 * Math.cos(a) + '%';
 		seat.style.top = 50 + 41 * Math.sin(a) + '%';
@@ -92,11 +99,6 @@ export function renderPoker(v, ctx) {
 		if (s.best) tag = s.best;
 		if (tag) seat.append(el('div', 'tag', tag));
 
-		if (turn && ctx.turnEnds) {
-			const bar = el('div', 'timer');
-			bar.append(el('i'));
-			seat.append(bar);
-		}
 		if (ctx.isHost && !s.connected && !(h && !done && s.inHand)) {
 			const rm = el('button', 'small remove', 'Remove');
 			rm.addEventListener('click', () => ctx.removeSeat(i));
@@ -105,14 +107,48 @@ export function renderPoker(v, ctx) {
 		seatsBox.append(seat);
 
 		if (s.bet > 0) {
-			const chip = el('div', 'bet', fmt(s.bet));
-			chip.style.left = 50 + 26 * Math.cos(a) + '%';
-			chip.style.top = 50 + 23 * Math.sin(a) + '%';
-			seatsBox.append(chip);
-		}
+			const bet = el('div', 'bet');
+			const stack = el('div');
+			setChips(stack, s.bet, `p:bet${i}:`);
+			bet.append(stack, el('span', 'amt', fmt(s.bet)));
+			bet.style.left = at[i].bx + '%';
+			bet.style.top = at[i].by + '%';
+			seatsBox.append(bet);
+		} else if (last.handNo != null) forgetChips(`p:bet${i}:`, true);
 	});
 
+	moveChips(v, at);
+
 	renderActions(v, ctx);
+}
+
+// Bets that left the felt slide into the pot; a finished pot slides to whoever won it.
+function moveChips(v, at) {
+	const h = v.hand;
+	const box = $('poker-table').querySelector('.table');
+	const same = h && v.handNo === last.handNo;
+	const px = (p) => ({ x: (p.x / 100) * box.offsetWidth, y: (p.y / 100) * box.offsetHeight });
+	const pot = centerIn(box, $('p-chips'));
+	let swept = false;
+	if (same) {
+		for (const [i, amount] of Object.entries(last.bets)) {
+			const s = v.seats[i];
+			if (s && s.bet < amount && at[i]) {
+				flyChips(box, amount - s.bet, px({ x: at[i].bx, y: at[i].by }), pot, { duration: 450 });
+				swept = true;
+			}
+		}
+	}
+	if (same && h.phase === 'done' && h.results && last.paid !== v.handNo) {
+		for (const r of h.results) {
+			const each = Math.floor(r.amount / r.winners.length);
+			for (const w of r.winners) if (at[w]) flyChips(box, each, pot, px(at[w]), { delay: swept ? 550 : 250, duration: 750 });
+		}
+	}
+	if (h && h.phase === 'done') last.paid = v.handNo;
+	last.handNo = v.handNo;
+	last.bets = {};
+	v.seats.forEach((s, i) => s && s.bet > 0 && (last.bets[i] = s.bet));
 }
 
 function renderActions(v, ctx) {
@@ -192,4 +228,6 @@ function renderActions(v, ctx) {
 
 export function resetPokerActions() {
 	actionsKey = '';
+	last = { handNo: null, bets: {}, paid: null };
+	forgetChips('p:');
 }
