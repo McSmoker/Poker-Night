@@ -1,5 +1,6 @@
 // Hold'em and Seven Card Stud: the table and the action bar.
 import { $, el, fmt, cardEl, seatOrder, setChips, forgetChips, flyChips, centerIn } from './ui.js';
+import { avatar } from './sprites.js';
 
 let actionsKey = '';
 // What the table looked like last time, so chips can move: bets into the pot, the pot to the winner.
@@ -71,6 +72,13 @@ export function renderPoker(v, ctx) {
 		seat.classList.toggle('out', !s.inHand && !!h);
 		seat.classList.toggle('away', !s.connected);
 		seat.classList.toggle('winner', winners.has(i));
+
+		// The player's sprite shows what's happening to them: thinking on their turn, cheering a
+		// win, hanging their head at a lost showdown, waving when broke, napping when away.
+		const lost = done && h.showdown && s.inHand && !s.folded && !winners.has(i);
+		const anim = !s.connected ? 'nap' : winners.has(i) ? 'cheer' : lost ? 'lose' : turn ? 'type' : s.stack === 0 && !s.inHand ? 'help' : 'still';
+		seat.append(avatar(v.players[i] || { name: s.name }, anim, `p${i}:${v.handNo}`));
+		seat.classList.toggle('all-in', !!(s.allIn && s.inHand && !s.folded));
 
 		const cards = el('div', 'cards');
 		s.hole.forEach((c, k) => {

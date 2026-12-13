@@ -8,6 +8,7 @@ import { renderDice, resetDiceActions } from './ui-dice.js';
 import { renderBank } from './ui-bank.js';
 import { renderFloor } from './ui-floor.js';
 import { decide, isBot, BOT_NAMES } from './bot.js';
+import { LOOKS, LOOK_NAMES, person, avatar } from './sprites.js';
 
 // One renderer per game; `table` is the id of its markup in index.html. Stud draws on the Hold'em table.
 const SCREENS = {
@@ -47,6 +48,28 @@ if (params.get('room')) {
 	$('host-box').classList.add('quiet');
 }
 $('code').addEventListener('input', (e) => (e.target.value = cleanCode(e.target.value)));
+
+// Pick your look: one of the coworkers. The picked one cheers; it's sent with the join.
+app.look = LOOKS.includes(store.get('casinonight-look')) ? store.get('casinonight-look') : LOOKS[Math.floor(Math.random() * LOOKS.length)];
+function renderLooks() {
+	const box = $('looks');
+	box.replaceChildren();
+	for (const look of LOOKS) {
+		const on = look === app.look;
+		const b = el('button', 'look' + (on ? ' on' : ''));
+		b.type = 'button';
+		b.setAttribute('aria-pressed', on);
+		b.append(person(look, on ? 'cheer' : 'still', 'lobby', 'loop'), el('span', '', LOOK_NAMES[look]));
+		b.addEventListener('click', () => {
+			app.look = look;
+			store.set('casinonight-look', look);
+			renderLooks();
+			box.querySelector('.on').focus();
+		});
+		box.append(b);
+	}
+}
+renderLooks();
 
 function lobbyMsg(text) {
 	$('lobby-msg').textContent = text || '';
@@ -112,7 +135,7 @@ function startHosting(name, tries) {
 			app.mode = 'host';
 			app.code = code;
 			app.room = R.newRoom();
-			app.mySeat = R.addPlayer(app.room, 'host', name);
+			app.mySeat = R.addPlayer(app.room, 'host', name, app.look);
 			app.room.host = app.mySeat;
 			enterRoom();
 			setupDrawer();
@@ -145,7 +168,7 @@ function onHostMessage(conn, msg) {
 	try {
 		if (msg.t === 'join') {
 			if (seat != null) return;
-			const s = R.addPlayer(app.room, conn.peer, msg.name);
+			const s = R.addPlayer(app.room, conn.peer, msg.name, msg.look);
 			app.seatOf.set(conn, s);
 			app.net.send(conn, { t: 'welcome', seat: s, code: app.code });
 		} else if (seat == null || !R.request(app.room, seat, msg)) return;
@@ -334,7 +357,7 @@ function startJoining(name, code) {
 	let joinError = '';
 	const net = joinTable(code, {
 		open() {
-			net.send({ t: 'join', name });
+			net.send({ t: 'join', name, look: app.look });
 		},
 		message(msg) {
 			if (msg.t === 'welcome') {
@@ -504,7 +527,7 @@ function renderPeople(v) {
 		if (!p) return;
 		const li = el('li', i === v.you ? 'me' : '');
 		const loan = p.loaned ? ` 💸 ${fmt(p.loaned)}` : '';
-		li.append(el('span', 'who', `${p.name}${i === v.you ? ' (you)' : ''}${p.connected ? '' : ' · away'}`), el('small', '', `${whereText(v, p)} · 💵 ${fmt(p.stack - p.loaned)}${loan}`));
+		li.append(avatar(p, p.connected ? 'still' : 'nap', 'list' + i), el('span', 'who', `${p.name}${i === v.you ? ' (you)' : ''}${p.connected ? '' : ' · away'}`), el('small', '', `${whereText(v, p)} · 💵 ${fmt(p.stack - p.loaned)}${loan}`));
 		if (i !== v.you && canChallenge && p.connected) {
 			const b = el('button', 'small', 'Challenge');
 			b.addEventListener('click', () => floorHandlers.pick(i));

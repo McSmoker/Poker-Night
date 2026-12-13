@@ -1,0 +1,4 @@
+// Written by tools/sprites.py: the interns in the order of img/interns.png (8 a row).
+export const INTERNS = ["alpaca", "axolotl", "badger", "bat", "bear", "beaver", "bluebird", "bunny", "calico", "camel", "capybara", "chameleon", "chick", "chipmunk", "cow", "croc", "crow", "dalmatian", "deer", "dino", "donkey", "dragon", "duck", "elephant", "fox", "frog", "giraffe", "goat", "gorilla", "hamster", "hedgehog", "hippo", "husky", "kangaroo", "koala", "leopard", "lion", "meerkat", "mole", "monkey", "mouse", "otter", "owl", "panda", "penguin", "piglet", "platypus", "porcupine", "pug", "raccoon", "redpanda", "rockhopper", "seal", "sheep", "shiba", "skunk", "sloth", "squirrel", "tiger", "turtle", "unicorn", "walrus", "wolf", "zebra"];
+// The coworkers a player can pick, in the order the lobby shows them.
+export const LOOKS = ["berry", "biscuit", "jazz", "kuma", "mochi", "plum", "pops", "ribbit"];
