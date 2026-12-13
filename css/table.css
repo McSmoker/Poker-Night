@@ -93,7 +93,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 
 /* ---------- table ---------- */
 
-.game { max-width: 1240px; margin: 0 auto; padding-block: 10px 30px; }
+.game { max-width: 1100px; margin: 0 auto; padding-block: 10px 30px; }
 .topbar {
 	display: flex;
 	flex-wrap: wrap;
@@ -471,7 +471,6 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .floor .click:focus { outline: none; }
 .floor .tbl .glow { opacity: 0; transition: opacity 0.2s; }
 .floor .tbl.click:hover .glow, .floor .tbl.click:focus .glow { opacity: 1; }
-.floor .tbl.here .glow { opacity: 1; fill: rgba(232, 182, 76, 0.1); stroke-dasharray: 6 5; }
 .floor .tbl.hot .glow { opacity: 1; fill: rgba(255, 140, 40, 0.18); stroke: #ff9b3d; animation: hot 1.6s ease-in-out infinite; }
 @keyframes hot { 50% { opacity: 0.45; } }
 .floor .sign.flash rect { animation: flash 0.7s steps(2, start) infinite; }
@@ -526,11 +525,8 @@ button.deal:disabled { background: #7a6a4a; opacity: 0.8; }
 .seat .deal-chip { position: absolute; left: -12px; top: -9px; }
 .dseat .deal-chip { justify-self: start; }
 .seat .stack .loan, .dseat .stack .loan { color: #ffb15c; font-weight: 600; }
-.rail-line { text-align: center; color: var(--muted); font-size: 0.88em; margin: 8px 0 0; }
-
-/* The table you sit at or watch opens under the floor. */
-#table-view { margin-top: 18px; padding-top: 6px; border-top: 1px solid rgba(232, 182, 76, 0.25); scroll-margin-top: 12px; }
-.table-list li.here { background: rgba(232, 182, 76, 0.08); border-radius: 8px; padding: 6px 8px; }
+.rail-line, .strip { text-align: center; color: var(--muted); font-size: 0.88em; margin: 8px 0 0; }
+.strip { border-top: 1px solid rgba(255, 255, 255, 0.06); padding-top: 8px; }
 
 /* ---------- host panel ---------- */
 
