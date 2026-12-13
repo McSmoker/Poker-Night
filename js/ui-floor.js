@@ -2,7 +2,7 @@
 // heads-up tables), the Bank window, the standings board, the bar and the jail. Everyone is a
 // sprite: at their table, on the rail when they watch, napping in jail, or on the walkway.
 // The floor is a fixed 1000×760 stage scaled to fit its box.
-import { $, el, fmt } from './ui.js';
+import { $, el, fmt, onFit } from './ui.js';
 import { avatar, intern, cat } from './sprites.js';
 
 // Where each table stands (its centre) and how big it's drawn; heads-up tables take the small spots.
@@ -127,7 +127,7 @@ export function renderFloor(v, handlers) {
 		stage = el('div', 'stage');
 		box.append(stage);
 		new ResizeObserver(() => requestAnimationFrame(() => fit(box, stage))).observe(box);
-		addEventListener('resize', () => fit(box, stage));
+		onFit(() => fit(box, stage));
 	}
 	stage.setAttribute('aria-label', 'The casino floor, seen from above');
 	stage.setAttribute('role', 'group');
@@ -217,13 +217,15 @@ export function renderFloor(v, handlers) {
 	}
 }
 
+const FLOOR_PAD = 12; // .game.on-floor's padding-bottom in css/table.css
 // Fill the box's width, but never taller than the window, so the whole floor is in view.
 function fit(box, stage) {
 	const cw = box.clientWidth;
 	if (!cw) return;
 	const z = box.currentCSSZoom || 1;
-	const room = (innerHeight - (box.getBoundingClientRect().top + scrollY) - 24) / z;
-	const k = Math.min(cw / W, Math.max(room, 420) / H);
+	// What's left of the window below the floor's top, less the page's padding under the floor.
+	const room = (innerHeight - (box.getBoundingClientRect().top + scrollY) - 8) / z - FLOOR_PAD;
+	const k = Math.min(cw / W, Math.max(room, 260) / H);
 	stage.style.transform = `scale(${k})`;
 	stage.style.left = Math.max(0, (cw - W * k) / 2) + 'px';
 	box.style.height = H * k + 'px';

@@ -162,10 +162,57 @@ export function centerIn(box, e) {
 	return { x: (r.left + r.width / 2 - b.left) / z, y: (r.top + r.height / 2 - b.top) / z };
 }
 
-// Zoom the whole UI with the window: as big as fits both its width and its height, from 1× to 2×.
-function fitUI() {
-	const k = Math.min(2, Math.max(1, Math.min(innerWidth / 1250, innerHeight / 850)));
-	document.documentElement.style.setProperty('--ui', k.toFixed(3));
+// Zoom the whole UI with the window so the page never needs a scroll bar: as big as the window's
+// width and height allow (up to 2×), then smaller still if the screen showing is taller than the window.
+const fitters = [];
+// Things that size themselves to the window (the floor) register here, to run on every zoom change.
+export function onFit(fn) {
+	fitters.push(fn);
+}
+let fitting = false;
+export function fitUI() {
+	if (fitting) return;
+	fitting = true;
+	const root = document.documentElement;
+	const base = Math.min(2, Math.max(1, Math.min(innerWidth / 1250, innerHeight / 850)));
+	const main = [document.getElementById('game'), document.getElementById('lobby')].find((m) => m && !m.hidden);
+	let k = base;
+	for (let i = 0; i < 4; i++) {
+		root.style.setProperty('--ui', k.toFixed(3));
+		for (const f of fitters) f();
+		if (!main) break;
+		const r = main.getBoundingClientRect();
+		const need = r.bottom + scrollY + 4;
+		if (need <= innerHeight + 1) break;
+		const next = Math.max(0.55, k * (innerHeight / need) * 0.99);
+		if (next >= k - 0.005) break;
+		k = next;
+	}
+	fitting = false;
+	fitBank();
+}
+// The Bank window: zoomed with the UI, smaller if its contents would overflow the screen.
+export function fitBank() {
+	const d = document.getElementById('bank-dlg');
+	if (!d || !d.open) return;
+	const inner = d.firstElementChild;
+	let z = Number(getComputedStyle(document.documentElement).getPropertyValue('--ui')) || 1;
+	for (let i = 0; i < 4; i++) {
+		inner.style.zoom = z;
+		const over = d.scrollHeight / d.clientHeight;
+		if (over <= 1.002) break;
+		z = Math.max(0.5, (z / over) * 0.99);
+	}
+}
+let queued = false;
+// Re-fit after the next layout (call after anything that may change the page's height).
+export function refit() {
+	if (queued) return;
+	queued = true;
+	requestAnimationFrame(() => {
+		queued = false;
+		fitUI();
+	});
 }
 fitUI();
 addEventListener('resize', fitUI);

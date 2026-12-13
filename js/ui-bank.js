@@ -1,5 +1,5 @@
 // Back to the Table: the broke menu, your loan and debts, and other players' requests.
-import { $, el, fmt } from './ui.js';
+import { $, el, fmt, fitBank } from './ui.js';
 import { avatar, intern } from './sprites.js';
 
 const pct = (x) => Math.round(x * 100) + '%';
@@ -14,6 +14,7 @@ export function openBank() {
 	const d = $('bank-dlg');
 	if (!hasContent) return false;
 	if (!d.open) d.showModal();
+	fitBank();
 	return true;
 }
 export function closeBank() {
@@ -243,6 +244,7 @@ export function renderBank(v, send) {
 	box.replaceChildren(...parts);
 	hasContent = parts.length > 0;
 	if (!hasContent) closeBank();
+	else fitBank();
 	box.classList.toggle('broke', !!b.me.broke || mine.jailMs > 0);
 	if (focus && $(focus)) $(focus).focus();
 	tickJail();
