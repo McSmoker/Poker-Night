@@ -4,8 +4,9 @@ Player-vs-player casino games for a few friends in the browser. No house: chips 
 and the aim of the night is to take all your friends' money. Play money, no accounts, no server.
 
 - **Texas Hold'em**: no limit, blinds 10/20.
-- **Street Dice**: craps the way it started, against a wall. One player shoots and bets on themselves; for
-  25 seconds everyone else can bet against any part of it or pass. 7 or 11 on the come-out wins, 2, 3 or 12
+- **Street Dice**: craps the way it started, against a wall. One player shoots and bets on themselves;
+  everyone else can bet against any part of it or pass. Once someone has, the shooter can roll without
+  waiting for the rest. 7 or 11 on the come-out wins, 2, 3 or 12
   loses, anything else is the point: roll it again before a 7 to win. A seven-out passes the dice. Minimum bet 20.
 - **Seven Card Stud**: no limit. Ante 5, the lowest card showing brings it in for 10, three cards down and
   four up, five betting rounds. With eight players the deck can run short on 7th street: then one shared
@@ -51,8 +52,8 @@ Open the page, enter a name, **Host a room**, then open the **Host panel** and *
 open the link, enter a name and **Join**. Everyone walks to a table; the first one seated presses **Deal**.
 
 Start stack 1,000. A player whose connection drops is checked or folded (in dice: counted as passing, or the
-dice finish their roll) and can rejoin under the same name to get their seat, table and chips back. Street Dice
-is always on a clock; poker has no turn timer.
+dice finish their roll) and can rejoin under the same name to get their seat, table and chips back. No game
+has a turn timer.
 
 ## Run locally
 The page uses ES modules, so serve it rather than opening the file:
@@ -83,7 +84,7 @@ optional):
 - `js/stud.js`: the Seven Card Stud deal, bring-in and who acts first (betting comes from poker.js)
 - `js/dice.js`: Street Dice
 - `js/net.js`: PeerJS host and player connections
-- `js/app.js`: lobby, host/player wiring, timers, the host panel, the table screen, the floor's lists
+- `js/app.js`: lobby, host/player wiring, the host panel, the table screen, the floor's lists
 - `js/ui-floor.js`: the drawn floor; `js/ui-poker.js`: the Hold'em and Stud table; `js/ui-dice.js`: the dice
   table; `js/ui-bank.js`: the Bank window, loans and debts; `js/ui.js`: shared helpers
 - `css/table.css`, `index.html`
@@ -92,7 +93,7 @@ optional):
 Games are player-vs-player only. A game is a rules module that exports an adapter object (see `pokerGame`)
 with `create` (its own seats array, as long as `room.seats`), `live`, `busy`, `dealtIn` (optional: still
 in the hand, even folded), `leave` (connection lost), `joined`/`removed` (sat down, stood up), `inPlay`,
-`turnKey`/`timeout` and `turnMs` to run a clock, `canDeal`/`deal`, `dealLabel`, `autoDealReady`,
+`timeout` (moves a stuck hand along, for simulations), `canDeal`/`deal`, `dealLabel`, `autoDealReady`,
 `autoDealMs`, `action` and `viewFor`. Add it to `GAMES` in `room.js` (it gets a table on the floor), give it a
 spot in `SPOTS` in `ui-floor.js`, write a renderer like `ui-dice.js`, register it in `SCREENS` in `app.js`,
 and add its table markup to `index.html`. A new poker variant only needs a rules object like `STUD` and

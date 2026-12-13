@@ -1,4 +1,4 @@
-// Lobby, host/player wiring, timers, the floor, the table screen and the host panel.
+// Lobby, host/player wiring, the floor, the table screen and the host panel.
 import * as R from './room.js';
 import * as B from './bank.js';
 import { makeCode, cleanCode, hostTable, joinTable } from './net.js';
@@ -25,9 +25,6 @@ const app = {
 	mySeat: -1,
 	view: null,
 	shownTable: null,
-	turnEnds: 0,
-	turnTotal: 1,
-	clocks: new Map(), // host: table id -> { key, handle, ends, total }
 	autoDeals: new Map(), // host: table id -> timeout handle
 	jailWake: 0,
 	jailHandle: null,
@@ -169,13 +166,6 @@ function hostDo(fn) {
 	publish();
 }
 
-// The clock a seat sees: the one at the table it sits at or watches.
-function clockFor(seat) {
-	const t = R.tableOf(app.room, seat) || R.watching(app.room, seat);
-	const c = t && app.clocks.get(t.id);
-	return c && c.ends ? { turnMs: Math.max(0, c.ends - Date.now()), turnTotal: c.total } : { turnMs: 0, turnTotal: 1 };
-}
-
 // Sends every seat its own view, then draws ours.
 function publish() {
 	const room = app.room;
@@ -183,10 +173,7 @@ function publish() {
 	// Bots that were asked to go leave once they're out of their hand.
 	room.seats.forEach((s, i) => isBot(s) && !s.connected && R.removeSeat(room, i));
 	manageTimers();
-	for (const [conn, seat] of app.seatOf) app.net.send(conn, { t: 'view', view: R.viewFor(room, seat), ...clockFor(seat) });
-	const mine = clockFor(app.mySeat);
-	app.turnEnds = mine.turnMs ? Date.now() + mine.turnMs : 0;
-	app.turnTotal = mine.turnTotal;
+	for (const [conn, seat] of app.seatOf) app.net.send(conn, { t: 'view', view: R.viewFor(room, seat) });
 	render(R.viewFor(room, app.mySeat));
 	runBots();
 }
@@ -264,27 +251,11 @@ function manageTimers() {
 	if (room.lastCall) app.lastCallHandle = setTimeout(publish, Math.max(0, room.lastCall.at + R.LAST_CALL_MS - Date.now()) + 50);
 
 	const ids = new Set(room.tables.map((t) => t.id));
-	for (const [id, c] of app.clocks) if (!ids.has(id)) { clearTimeout(c.handle); app.clocks.delete(id); }
 	for (const [id, h] of app.autoDeals) if (!ids.has(id)) { clearTimeout(h); app.autoDeals.delete(id); }
 
 	for (const t of room.tables) {
-		const { G, g } = t;
-		// Street Dice runs on a clock so the round keeps moving; poker has no turn timer.
-		const key = G.turnMs ? G.turnKey(g) : null;
-		const c = app.clocks.get(t.id) || { key: null, handle: null, ends: 0, total: 1 };
-		app.clocks.set(t.id, c);
-		if (!key) {
-			clearTimeout(c.handle);
-			Object.assign(c, { key: null, ends: 0 });
-		} else if (key !== c.key) {
-			const ms = G.turnMs(g);
-			clearTimeout(c.handle);
-			Object.assign(c, { key, ends: Date.now() + ms, total: ms });
-			c.handle = setTimeout(() => {
-				if (G.turnKey(g) !== key) return;
-				hostDo(() => G.timeout(g));
-			}, ms);
-		}
+		// No turn timers: only autodeal waits on a clock.
+		const { G } = t;
 		const ready = R.autoDealReady(room, t);
 		if (ready && !app.autoDeals.has(t.id)) {
 			app.autoDeals.set(t.id, setTimeout(() => {
@@ -372,8 +343,6 @@ function startJoining(name, code) {
 				app.mySeat = msg.seat;
 				enterRoom();
 			} else if (msg.t === 'view' && app.mode === 'client') {
-				app.turnEnds = msg.turnMs ? Date.now() + msg.turnMs : 0;
-				app.turnTotal = msg.turnTotal || 1;
 				render(msg.view);
 			} else if (msg.t === 'error') {
 				if (app.mode === 'client') toast(msg.text);
@@ -401,7 +370,6 @@ function send(msg) {
 
 const ctx = () => ({
 	isHost: app.mode === 'host',
-	turnEnds: app.turnEnds,
 	act: (move, amount) => send({ t: 'game', table: app.view.at, move, amount }),
 	removeSeat: (i) => hostDo(() => R.removeSeat(app.room, i)),
 });
@@ -420,28 +388,34 @@ const nameOf = (v, i) => (v.players[i] ? v.players[i].name : 'Someone');
 
 function render(v) {
 	app.view = v;
+	// The floor stays on screen; the table you sit at or watch opens below it.
 	const t = v.ended ? null : v.table;
-	$('floor-view').hidden = !!t;
 	$('table-view').hidden = !t;
 	renderTopbar(v);
 	renderBanner(v);
+	renderFloor(v, floorHandlers);
+	renderTableList(v);
+	renderPeople(v);
+	renderStandings(v);
 	if (t) renderTable(v);
-	else {
+	else if (app.shownTable) {
 		app.shownTable = null;
 		document.title = 'The floor · Casino Night';
-		renderFloor(v, floorHandlers);
-		renderTableList(v);
-		renderPeople(v);
-		renderStandings(v);
 	}
 	renderBank(v, send);
 	renderFinal(v);
 	renderDrawer(v);
-	tickTimer();
 }
 
+const showTable = () => $('table-view').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
 const floorHandlers = {
-	sit: (id) => send({ t: 'sit', table: id }),
+	sit(id) {
+		const v = app.view;
+		if (v.at === id) showTable();
+		else if (v.at) toast('Leave your table first.');
+		else send({ t: 'sit', table: id });
+	},
 	bank() {
 		const b = $('bank');
 		if (b.hidden) toast("The Bank is for players who are out of cash. Come back when you're broke.");
@@ -506,16 +480,25 @@ function renderTableList(v) {
 		const text = el('div', 'tl-text');
 		text.append(el('b', '', t.duel ? `Heads-up ${t.title}` : t.title), el('small', '', `${t.stakes} · ${t.seated.length}/${t.max} · ${names}${t.pot ? ` · pot ${fmt(t.pot)}` : ''}${t.allIn ? ' · all in!' : ''}`));
 		const btns = el('div', 'tl-btns');
-		if (!t.duel) {
-			const sit = el('button', 'primary small', 'Sit down');
-			sit.disabled = t.seated.length >= t.max || v.lastCall || v.ended;
-			sit.addEventListener('click', () => send({ t: 'sit', table: t.id }));
-			btns.append(sit);
+		if (v.at === t.id) {
+			li.classList.add('here');
+			const go = el('button', 'small', 'Your table ↓');
+			go.addEventListener('click', showTable);
+			btns.append(go);
+		} else {
+			if (!t.duel) {
+				const sit = el('button', 'primary small', 'Sit down');
+				sit.disabled = t.seated.length >= t.max || v.lastCall || v.ended || !!v.at;
+				if (v.at) sit.title = 'Leave your table first.';
+				sit.addEventListener('click', () => send({ t: 'sit', table: t.id }));
+				btns.append(sit);
+			}
+			const watching = v.watching === t.id;
+			const watch = el('button', 'small', watching ? 'Watching ↓' : 'Watch');
+			watch.disabled = v.ended || !!v.at;
+			watch.addEventListener('click', () => (watching ? showTable() : send({ t: 'watch', table: t.id })));
+			btns.append(watch);
 		}
-		const watch = el('button', 'small', 'Watch');
-		watch.disabled = v.ended;
-		watch.addEventListener('click', () => send({ t: 'watch', table: t.id }));
-		btns.append(watch);
 		li.append(text, btns);
 		list.append(li);
 	}
@@ -609,6 +592,7 @@ function renderTable(v) {
 			$(x.table).hidden = x.table !== sc.table;
 		}
 		document.title = t.title + ' · Casino Night';
+		requestAnimationFrame(showTable);
 	}
 	startCards();
 	sc.render(v, ctx());
@@ -616,8 +600,6 @@ function renderTable(v) {
 	for (const x of Object.values(SCREENS)) if (x.deal !== sc.deal) $(x.deal).replaceChildren();
 	renderDealBox(v, $(sc.deal));
 	renderRail(v);
-	// A slim strip of the standings, so you know where you are without leaving.
-	$('strip').textContent = v.standings.slice(0, 5).map((p, k) => `${k + 1}. ${p.name}${p.seat === v.you ? ' (you)' : ''} ${signed(p.net)}`).join('  ·  ');
 }
 
 // The Deal button sits in the middle of the felt; only the dealer can press it.
@@ -687,16 +669,6 @@ function renderFinal(v) {
 		actions.append(back, ' ', look);
 	} else actions.append(el('p', 'hint', 'Thanks for playing. The host can reopen the tables.'), look);
 }
-
-function tickTimer() {
-	if (!app.turnEnds) return;
-	const left = Math.max(0, app.turnEnds - Date.now());
-	for (const bar of document.querySelectorAll('.timer i')) {
-		bar.style.width = (left / app.turnTotal) * 100 + '%';
-		bar.classList.toggle('low', left < 8000);
-	}
-}
-setInterval(tickTimer, 250);
 
 function showOverlay(text) {
 	$('overlay-text').textContent = text;

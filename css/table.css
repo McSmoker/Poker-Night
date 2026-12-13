@@ -93,7 +93,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 
 /* ---------- table ---------- */
 
-.game { max-width: 1100px; margin: 0 auto; padding-block: 10px 30px; }
+.game { max-width: 1240px; margin: 0 auto; padding-block: 10px 30px; }
 .topbar {
 	display: flex;
 	flex-wrap: wrap;
@@ -230,33 +230,55 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .seat.away { opacity: 0.5; }
 .seat.winner .plate { border-color: var(--gold); background: #3b2d10; }
 .seat.winner .tag { color: var(--gold); }
-.seat .timer { width: 86px; height: 4px; background: rgba(0, 0, 0, 0.5); border-radius: 2px; overflow: hidden; }
-.seat .timer i { display: block; height: 100%; background: var(--gold); transition: width 0.25s linear; }
-.seat .timer i.low { background: var(--red); }
 .seat .remove { margin-top: 2px; }
 
 .bet {
 	position: absolute;
 	transform: translate(-50%, -50%);
 	z-index: 1;
-	font-size: 0.85em;
+	display: flex;
+	align-items: flex-end;
+	gap: 5px;
+	pointer-events: none;
+}
+.bet .amt {
+	font-size: 0.8em;
 	font-weight: 700;
-	padding: 2px 8px 2px 22px;
+	padding: 1px 7px;
 	border-radius: 999px;
-	background: rgba(0, 0, 0, 0.55);
+	background: rgba(0, 0, 0, 0.6);
 	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
 }
-.bet::before {
-	content: "";
-	position: absolute;
-	left: 3px;
-	top: 50%;
-	width: 15px;
-	height: 15px;
-	margin-top: -7.5px;
-	border-radius: 50%;
-	background: radial-gradient(circle, #fff 0 30%, var(--red) 31% 70%, #fff 71% 80%, var(--red) 81%);
+
+/* ---------- chips ---------- */
+
+/* Stacks seen from the side: a column per colour, the biggest value on the left. */
+.chips { display: flex; align-items: flex-end; gap: 2px; }
+.chips .col { display: flex; flex-direction: column-reverse; }
+.chip {
+	--c: #f3efe6;
+	--s: #2d5fa8;
+	display: block;
+	width: 22px;
+	height: 7px;
+	margin-top: -2px;
+	border-radius: 3px / 50%;
+	background: repeating-linear-gradient(90deg, var(--c) 0 4px, var(--s) 4px 6px);
+	box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 1px 1px rgba(0, 0, 0, 0.45);
 }
+.chip.c-w { --c: #f3efe6; --s: #2d5fa8; }
+.chip.c-r { --c: #c8333a; --s: #f3efe6; }
+.chip.c-g { --c: #2f8f4e; --s: #f3efe6; }
+.chip.c-b { --c: #1d1d1f; --s: #e8b64c; }
+.chip.c-p { --c: #6b3fa0; --s: #f3efe6; }
+.chip.c-k { --c: #d4a537; --s: #4a2f10; }
+.chip.drop { animation: chip-drop 0.28s cubic-bezier(.3, 1.4, .6, 1) both; }
+@keyframes chip-drop { from { transform: translateY(-22px); opacity: 0; } to { transform: none; opacity: 1; } }
+.chips.ghost { position: absolute; z-index: 3; pointer-events: none; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.5)); }
+.pot-chips { min-height: 40px; display: flex; justify-content: center; }
+.pot-chips .chip { width: 26px; height: 8px; }
+@media (prefers-reduced-motion: reduce) { .chip.drop { animation: none; } }
 
 /* ---------- action bar ---------- */
 
@@ -338,6 +360,12 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 }
 .dice-who { margin: 0; color: rgba(255, 255, 255, 0.75); font-size: 0.9em; }
 .dice-now { margin: 0; font: 700 clamp(1.2rem, 3.2vw, 1.7rem)/1.2 Georgia, "Times New Roman", serif; text-shadow: 0 1px 2px #000; max-width: 30ch; }
+.dice-felt { position: relative; }
+.dice-pot { display: flex; gap: clamp(28px, 8vw, 90px); justify-content: center; align-items: flex-end; }
+.dice-pot .side { display: grid; justify-items: center; gap: 4px; min-width: 110px; }
+.dice-pot .side > div { min-height: 40px; display: flex; align-items: flex-end; }
+.dice-pot .chip { width: 26px; height: 8px; }
+.dice-pot small { color: rgba(255, 255, 255, 0.8); font-weight: 600; font-variant-numeric: tabular-nums; }
 .dice-pair { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: center; min-height: 72px; }
 .dice-pair .rolls { flex-basis: 100%; font-size: 0.85em; color: rgba(255, 255, 255, 0.7); }
 .die {
@@ -355,9 +383,6 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .outcome .k { font-weight: 700; }
 .outcome.w .k { color: #8fe0a0; }
 .outcome.l .k { color: #ff9b8f; }
-.dice-timer { width: min(260px, 80%); height: 5px; background: rgba(0, 0, 0, 0.45); border-radius: 3px; overflow: hidden; }
-.dice-timer i { display: block; height: 100%; background: var(--gold); transition: width 0.25s linear; }
-.dice-timer i.low { background: var(--red); }
 
 .dice-side { display: flex; flex-direction: column; gap: 14px; }
 .dice-bets { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: var(--radius); padding: 12px 14px; }
@@ -446,6 +471,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .floor .click:focus { outline: none; }
 .floor .tbl .glow { opacity: 0; transition: opacity 0.2s; }
 .floor .tbl.click:hover .glow, .floor .tbl.click:focus .glow { opacity: 1; }
+.floor .tbl.here .glow { opacity: 1; fill: rgba(232, 182, 76, 0.1); stroke-dasharray: 6 5; }
 .floor .tbl.hot .glow { opacity: 1; fill: rgba(255, 140, 40, 0.18); stroke: #ff9b3d; animation: hot 1.6s ease-in-out infinite; }
 @keyframes hot { 50% { opacity: 0.45; } }
 .floor .sign.flash rect { animation: flash 0.7s steps(2, start) infinite; }
@@ -500,8 +526,11 @@ button.deal:disabled { background: #7a6a4a; opacity: 0.8; }
 .seat .deal-chip { position: absolute; left: -12px; top: -9px; }
 .dseat .deal-chip { justify-self: start; }
 .seat .stack .loan, .dseat .stack .loan { color: #ffb15c; font-weight: 600; }
-.rail-line, .strip { text-align: center; color: var(--muted); font-size: 0.88em; margin: 8px 0 0; }
-.strip { border-top: 1px solid rgba(255, 255, 255, 0.06); padding-top: 8px; }
+.rail-line { text-align: center; color: var(--muted); font-size: 0.88em; margin: 8px 0 0; }
+
+/* The table you sit at or watch opens under the floor. */
+#table-view { margin-top: 18px; padding-top: 6px; border-top: 1px solid rgba(232, 182, 76, 0.25); scroll-margin-top: 12px; }
+.table-list li.here { background: rgba(232, 182, 76, 0.08); border-radius: 8px; padding: 6px 8px; }
 
 /* ---------- host panel ---------- */
 

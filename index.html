@@ -67,13 +67,14 @@
 			</div>
 		</section>
 
-		<section id="table-view" hidden>
+		<section id="table-view" aria-label="Your table" hidden>
 			<p class="info" id="info"></p>
 			<div class="table-wrap" id="poker-table" hidden>
 				<div class="table">
 					<div class="felt"></div>
 					<div class="center">
 						<div class="board" id="p-board"></div>
+						<div class="pot-chips" id="p-chips"></div>
 						<div class="pot" id="p-pot"></div>
 						<div class="result" id="p-result"></div>
 						<div class="deal-box" id="p-deal"></div>
@@ -86,9 +87,12 @@
 				<div class="dice-felt">
 					<p class="dice-who" id="d-who"></p>
 					<p class="dice-now" id="d-now"></p>
+					<div class="dice-pot" id="d-pot" hidden>
+						<div class="side"><div id="d-chips-for"></div><small id="d-for"></small></div>
+						<div class="side"><div id="d-chips-against"></div><small id="d-against"></small></div>
+					</div>
 					<div class="dice-pair" id="d-dice" aria-hidden="true"></div>
 					<div class="dice-outcomes" id="d-outcomes"></div>
-					<div class="dice-timer timer" id="d-timer" hidden><i></i></div>
 					<div class="deal-box" id="d-deal"></div>
 				</div>
 				<div class="dice-side">
@@ -102,7 +106,6 @@
 
 			<section class="actions" id="actions"></section>
 			<p class="rail-line" id="rail-line"></p>
-			<p class="strip" id="strip"></p>
 		</section>
 
 		<section class="bank" id="bank" aria-label="Loans, debts and crime" hidden></section>
