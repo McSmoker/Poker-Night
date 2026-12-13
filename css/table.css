@@ -105,7 +105,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 
 .game { max-width: 1100px; margin: 0 auto; padding-block: 10px 30px; }
 /* The floor gets the whole screen's width; tables stay at a comfortable size. */
-.game.on-floor { max-width: 1680px; }
+.game.on-floor { max-width: 1680px; padding-bottom: 12px; } /* FLOOR_PAD in js/ui-floor.js */
 .topbar {
 	display: flex;
 	flex-wrap: wrap;
@@ -476,7 +476,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 	box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
 }
 .bank-dlg::backdrop { background: rgba(0, 0, 0, 0.65); }
-.bank-inner { zoom: var(--ui); position: relative; padding: 14px 16px 16px; }
+.bank-inner { zoom: var(--ui); position: relative; /* fitBank() shrinks it to fit */ padding: 14px 16px 16px; }
 .bank-inner .close { position: sticky; top: 0; float: right; z-index: 1; }
 .bank {
 	display: grid; gap: 10px;

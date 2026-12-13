@@ -2,7 +2,7 @@
 import * as R from './room.js';
 import * as B from './bank.js';
 import { makeCode, cleanCode, hostTable, joinTable } from './net.js';
-import { $, el, fmt, toggle, toast, startCards, endCards } from './ui.js';
+import { $, el, fmt, toggle, toast, startCards, endCards, refit } from './ui.js';
 import { renderPoker, resetPokerActions } from './ui-poker.js';
 import { renderDice, resetDiceActions } from './ui-dice.js';
 import { renderBank, openBank } from './ui-bank.js';
@@ -433,6 +433,7 @@ function render(v) {
 	app.wasBroke = broke;
 	renderFinal(v);
 	renderDrawer(v);
+	refit();
 }
 
 const floorHandlers = {
