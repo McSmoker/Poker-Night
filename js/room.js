@@ -8,25 +8,29 @@
 //
 // - Every table has a dealer (an intern) who deals by itself: the first hand soon after two
 //   players sit, then each next one after a short pause. The poker button still moves every hand.
-// - Stakes rise one step every STEP_HANDS hands at a table, and drop back a step when fewer than
-//   two of the players there could pay them. An empty table starts over.
+// - Stakes are the whole casino's: they rise one step every STEP_HANDS hands dealt anywhere on the
+//   floor with a person in them (hands with only bots don't count). A table plays a step lower
+//   while fewer than two of the players there could pay them.
 // - Leaving in the middle of a hand stands you up when the hand is over.
 // - Watching from the rail: you see the table as a player would, without any face-down cards.
 // - Challenge: a coin flip between two players, on the spot. The challenger sets the stake.
 // - Last call: every table plays one more hand, then the night is over.
 //
-// There are no rebuys: a player at 0 borrows, gambles with the bank or tries crime (bank.js),
-// at the Bank window on the floor.
+// There are no rebuys: a player at 0 asks the room for a loan at the Bank window (bank.js).
+// Anyone with empty pockets can do crime there. A Don with a gun can end the night with one shot:
+// every hand stops and its chips go back, the night is over, and the floor sees the front page.
 import { pokerGame, recordPot } from './poker.js';
 import { studGame } from './stud.js';
 import { diceGame } from './dice.js';
+import { drawGame } from './draw.js';
+import { blackjackGame } from './blackjack.js';
 import * as B from './bank.js';
 import * as Bar from './bar.js';
 import { LOOKS, INTERNS } from './art-data.js';
 
 // Every game the room knows. Hold'em is off the floor (FLOOR) but its rules stay for tests and later.
-export const GAMES = [pokerGame, studGame, diceGame];
-export const FLOOR = ['stud', 'dice'];
+export const GAMES = [pokerGame, studGame, drawGame, blackjackGame, diceGame];
+export const FLOOR = ['stud', 'draw', 'bj', 'dice'];
 export const TABLE_SEATS = 8;
 export const FIRST_DEAL_MS = 1500; // the dealer starts the first hand this soon after two players sit
 export const DEAL_PAUSE_MS = 5000; // and pauses this long between hands, to see who won
@@ -51,6 +55,10 @@ export function newRoom(opts = {}) {
 		clock: 0, // counts sit-downs, so "seated longest" is well defined
 		lastCall: null, // { at } once the host ends the night
 		ended: false,
+		shot: null, // { by, on, byName, onName } when a shot ended the night
+		level: 0, // the casino's stakes step, an index into STAKES
+		atLevel: 0, // hands with a person in them dealt at this step
+		mult: 1,
 	};
 	B.initBank(room, opts);
 	for (const name of opts.tables ?? FLOOR) openTable(room, name, { id: name });
@@ -69,13 +77,12 @@ export function openTable(room, game, opts = {}) {
 		id: opts.id ?? G.name,
 		game: G.name,
 		title: G.title,
-		max: opts.max ?? TABLE_SEATS,
+		max: opts.max ?? G.max ?? TABLE_SEATS,
 		G,
 		g: G.create(room),
 		since: {}, // seat -> when they sat down (room.clock)
 		dealt: 0, // hands dealt here since someone sat down at an empty table
-		level: 0, // stakes step, an index into STAKES
-		atLevel: 0, // hands dealt at this step
+		level: 0, // the stakes step this table plays (the casino's, or lower if it can't pay them)
 		leaving: [], // seats that stand up when this hand is over
 		watchers: [],
 		last: null, // during last call: 'one' (may deal one more), 'playing', 'done'
@@ -94,6 +101,19 @@ const live = (t) => t.G.live(t.g);
 export function inPlay(room, i) {
 	const t = tableOf(room, i);
 	return t && t.G.inPlay ? t.G.inPlay(t.g, i) : 0;
+}
+
+// Chips seat i put into the hand at its table, live or just over (until the next deal).
+export function putIn(room, i) {
+	const t = tableOf(room, i);
+	return t && t.G.putIn ? t.G.putIn(t.g, i) : 0;
+}
+
+// The part of that someone else matched (a dice bet is cut to what was covered already).
+export function calledIn(room, i) {
+	const t = tableOf(room, i);
+	if (!t) return 0;
+	return t.G.called ? t.G.called(t.g, i) : putIn(room, i);
 }
 
 // Seat i is in a hand that isn't over: its chips can't move outside the game.
@@ -180,6 +200,7 @@ export function sit(room, i, id, now = Date.now()) {
 	if (!t) throw new Error('That table is gone.');
 	if (t.g.seats[i]) return;
 	if (tableOf(room, i)) throw new Error('Leave your table first.');
+	if (s.dead) throw new Error("You're dead.");
 	if (B.jailed(s, now)) throw new Error("You're in jail.");
 	if (seated(t).length >= t.max) throw new Error('That table is full.');
 	if (s.stack <= 0) throw new Error('You have no chips. Visit the Bank window first.');
@@ -215,7 +236,7 @@ function standUp(room, t, i) {
 	t.leaving = t.leaving.filter((j) => j !== i);
 	if (t.G.removed) t.G.removed(t.g, i);
 	if (s) say(room, `${s.name} leaves ${t.title}.`);
-	if (!seated(t).length) setLevel(t, 0); // an empty table starts over
+	if (!seated(t).length) setLevel(t, room.level); // an empty table plays the casino's stakes
 	t.dealt = seated(t).length ? t.dealt : 0;
 }
 
@@ -234,24 +255,27 @@ export function stopWatching(room, i) {
 }
 
 // Settles finished hands with the bank, then pays out the bounties on anyone who lost their last chip.
-function settle(room) {
-	for (const b of Bar.collect(room, B.settleRound(room), tableOf)) B.noteNews(room, { kind: 'bounty', seat: b.by, on: b.on, amount: b.amount });
+function settle(room, now = Date.now()) {
+	for (const b of Bar.collect(room, B.settleRound(room, now), tableOf)) B.noteNews(room, { kind: 'bounty', seat: b.by, on: b.on, amount: b.amount });
 }
 
-// A cheat caught at table t: jail, and they stand up when the hand is over. The floor hears it.
+// A cheat caught at table t: jail, a fine of twice the card's price, and they stand up when the
+// hand is over. The floor hears it.
 const jailer = (room, t, now) => (i, card) => {
 	const s = room.seats[i];
 	const ms = B.sentence(room);
 	s.jailUntil = now + ms;
 	if (!t.leaving.includes(i)) t.leaving.push(i);
-	say(room, `${s.name} is caught cheating at ${t.title} and goes to jail for ${Math.round(ms / 6000) / 10} minutes.`);
-	B.noteNews(room, { kind: 'cheat', seat: i, card, table: t.title, ms });
+	const amount = 2 * Bar.priceOf(room, card);
+	B.fine(room, i, amount, 'law');
+	say(room, `${s.name} is caught cheating at ${t.title}: a ${amount} fine and ${B.duration(ms)} in jail.`);
+	B.noteNews(room, { kind: 'cheat', seat: i, card, table: t.title, ms, fine: amount });
 };
 
 // Stands up whoever asked to leave once their hand is over, and fits the stakes to who's left.
 // Call after anything that may have ended a hand.
 export function tidy(room, now = Date.now()) {
-	settle(room);
+	settle(room, now);
 	for (const t of room.tables) {
 		if (live(t)) continue;
 		for (const i of t.leaving.slice()) standUp(room, t, i);
@@ -274,11 +298,11 @@ export function challenge(room, from, to, stake) {
 	if (room.ended || room.lastCall) throw new Error('The night is ending.');
 	const a = room.seats[from];
 	const b = room.seats[to];
-	if (!a || !b || from === to) throw new Error('Pick another player.');
+	if (!a || !b || from === to || a.dead || b.dead) throw new Error('Pick another player.');
 	if (!b.connected) throw new Error(`${b.name} is away.`);
 	const n = Math.floor(Number(stake));
 	if (!Number.isFinite(n) || n < 1) throw new Error('Pick a stake.');
-	if (n > a.stack) throw new Error(`You have ${a.stack} to put up.`);
+	if (n > a.stack - B.dirty(a)) throw new Error(B.dirty(a) ? `Dirty chips only wash in a pot: you have ${a.stack - B.dirty(a)} clean to put up.` : `You have ${a.stack} to put up.`);
 	room.challenges = room.challenges.filter((c) => !(c.from === from && c.to === to));
 	const c = { id: room.nextId++, from, to, stake: n };
 	room.challenges.push(c);
@@ -298,7 +322,7 @@ export function answer(room, i, id, yes, now = Date.now()) {
 	for (const j of pair) {
 		const s = room.seats[j];
 		if (!s || !s.connected) throw new Error('They walked away.');
-		if (s.stack < c.stake) throw new Error(`${s.name} doesn't have ${c.stake} on hand any more.`);
+		if (s.stack - B.dirty(s) < c.stake) throw new Error(`${s.name} doesn't have ${c.stake} clean on hand any more.`);
 	}
 	// Counted like a hand: a loss uses up loaned chips, a win pays debts. A seat in a hand
 	// right now is settled with that hand.
@@ -331,15 +355,19 @@ export function deal(room, id) {
 	if (room.ended) throw new Error('The night is over.');
 	if (room.lastCall && t.last !== 'one') throw new Error("Last call: this table's last hand is played.");
 	settle(room);
-	// Every STEP_HANDS hands the stakes go up a step, if the table can still pay them.
-	if (t.atLevel >= STEP_HANDS && t.level < STAKES.length - 1 && payers(t, t.level + 1) >= 2) {
-		setLevel(t, t.level + 1);
-		say(room, `The stakes at ${t.title} go up: ${t.G.stakes(t.g)}.`);
+	// Every STEP_HANDS hands with a person in them, the stakes go up a step all over the floor.
+	if (room.atLevel >= STEP_HANDS && room.level < STAKES.length - 1) {
+		room.level++;
+		room.atLevel = 0;
+		room.mult = STAKES[room.level];
+		say(room, `The stakes go up all over the floor: ×${room.mult}.`);
+		for (const x of room.tables) if (!live(x)) fitStakes(room, x, x !== t);
 	}
+	fitStakes(room, t, false);
 	B.markRound(room, seated(t));
 	t.G.deal(t.g);
 	t.dealt++;
-	t.atLevel++;
+	if (seated(t).some((i) => !String(room.seats[i].id).startsWith('bot:'))) room.atLevel++;
 	if (room.lastCall) t.last = 'playing';
 }
 
@@ -351,7 +379,6 @@ export function dealIn(room, t) {
 
 function setLevel(t, level) {
 	t.level = level;
-	t.atLevel = 0;
 	t.g.mult = STAKES[level];
 }
 
@@ -361,14 +388,15 @@ function payers(t, level) {
 	return seated(t).filter((i) => t.g.seats[i].connected && t.g.seats[i].stack >= need).length;
 }
 
-// Too steep for who's left: step back down until at least two players can pay.
-function fitStakes(room, t) {
-	if (live(t) || !seated(t).length) return;
-	let level = t.level;
-	while (level > 0 && payers(t, level) < 2) level--;
+// The casino's stakes, or a step lower until at least two of the players at t can pay them.
+function fitStakes(room, t, tell = true) {
+	if (live(t)) return;
+	let level = room.level;
+	if (seated(t).length) while (level > 0 && payers(t, level) < 2) level--;
 	if (level === t.level) return;
+	const up = level > t.level;
 	setLevel(t, level);
-	say(room, `The stakes at ${t.title} come back down: ${t.G.stakes(t.g)}.`);
+	if (tell && seated(t).length) say(room, `The stakes at ${t.title} ${up ? 'go up' : 'come back down'}: ${t.G.stakes(t.g)}.`);
 }
 
 // ---------- the end of the night ----------
@@ -398,23 +426,44 @@ function finishNight(room) {
 export function resumeNight(room) {
 	room.ended = false;
 	room.lastCall = null;
+	room.shot = null;
 	for (const t of room.tables) t.last = null;
 	say(room, '— Back to the tables —');
 }
 
+// ---------- the gun ----------
+
+// One shot ends the night. Every hand stops and its chips go back; the dead player's cash in hand
+// is banked for them (their bank still counts, so the dead can still win); the shooter goes to
+// jail for good and is ranked by their bank like anyone.
+export function shoot(room, i, j, now = Date.now()) {
+	const [s, o] = B.needShot(room, i, j, now);
+	for (const t of room.tables) if (live(t) && t.G.abort) t.G.abort(t.g);
+	room.bank.potJobs = [];
+	settle(room, now);
+	s.gun = false;
+	s.jailUntil = now + B.FOREVER_MS;
+	o.dead = true;
+	B.deposit(room, j, 'all', true);
+	room.shot = { by: i, on: j, byName: s.name, onName: o.name, at: now };
+	say(room, `A shot rings out. ${s.name} shoots ${o.name}.`);
+	B.noteNews(room, { kind: 'shot', seat: i, on: j });
+	finishNight(room);
+}
+
 // ---------- standings ----------
 
-// What a seat is up or down on the night: chips (counting what's in play) minus the start stack,
-// minus what they owe, plus what others owe them.
+// What a seat is up or down on the night: banked money and chips (counting what's in play), minus
+// dirty chips (they count for nothing), the start stack and what they owe, plus what others owe them.
 export function net(room, i) {
 	const s = room.seats[i];
 	if (!s) return 0;
-	return s.stack + inPlay(room, i) - s.buyins * room.startStack - B.owes(room, i) + B.owedTo(room, i);
+	return B.banked(s) + s.stack + inPlay(room, i) - (s.dirty || 0) - s.buyins * room.startStack - B.owes(room, i) + B.owedTo(room, i);
 }
 
 export function standings(room) {
 	return room.seats
-		.map((s, i) => s && { seat: i, name: s.name, stack: s.stack, loaned: B.loaned(s), owes: B.owes(room, i), net: net(room, i), connected: s.connected })
+		.map((s, i) => s && { seat: i, name: s.name, stack: s.stack, loaned: B.loaned(s), dirty: B.dirty(s), banked: B.banked(s), owes: B.owes(room, i), net: net(room, i), connected: s.connected, dead: !!s.dead })
 		.filter(Boolean)
 		.sort((a, b) => b.net - a.net);
 }
@@ -459,8 +508,6 @@ export function request(room, seat, msg, now = Date.now()) {
 	else if (t === 'unwatch') stopWatching(room, seat);
 	else if (t === 'challenge') challenge(room, seat, Number(msg.to), msg.stake);
 	else if (t === 'answer') answer(room, seat, Number(msg.id), !!msg.yes, now);
-	else if (t === 'bank') (onFloor(room, seat), B.bankLoan(room, seat, msg.amount, now));
-	else if (t === 'gamble') (onFloor(room, seat), B.bankGamble(room, seat, msg.amount, msg.tier, now));
 	else if (t === 'ask') (onFloor(room, seat), B.askTable(room, seat, msg.amount, now));
 	else if (t === 'unask') B.clearRequest(room, seat);
 	else if (t === 'decline') B.declineAsk(room, seat, Number(msg.to));
@@ -468,8 +515,12 @@ export function request(room, seat, msg, now = Date.now()) {
 	else if (t === 'withdraw') B.withdrawOffer(room, seat, Number(msg.id));
 	else if (t === 'accept') (onFloor(room, seat), B.acceptOffer(room, seat, Number(msg.id), now));
 	else if (t === 'pay') B.payEarly(room, seat);
-	else if (t === 'crime') (onFloor(room, seat), B.tryCrime(room, seat, now, !!msg.lookout));
-	else if (t === 'pick') (onFloor(room, seat), B.pickpocket(room, seat, Number(msg.to), now));
+	else if (t === 'deposit') (onFloor(room, seat), B.deposit(room, seat, msg.amount));
+	else if (t === 'withdraw-bank') (onFloor(room, seat), B.withdraw(room, seat, msg.amount));
+	else if (t === 'crime') (onFloor(room, seat), B.crime(room, seat, String(msg.kind), msg.target, now));
+	else if (t === 'gun') (atBar(room, seat), B.buyGun(room, seat, now));
+	else if (t === 'shoot') (onFloor(room, seat), shoot(room, seat, Number(msg.on), now));
+	else if (t === 'home' && String(room.seats[seat].id).startsWith('bot:')) (disconnect(room, seat), removeSeat(room, seat));
 	else if (t === 'buy') (atBar(room, seat), Bar.buy(room, seat, String(msg.card), B.cash(room.seats[seat])));
 	else if (t === 'bounty') (atBar(room, seat), Bar.placeBounty(room, seat, Number(msg.on), msg.amount, B.cash(room.seats[seat])));
 	else if (t === 'sleeve') {
@@ -525,10 +576,22 @@ function tableSummary(room, t) {
 		toAct,
 		level: t.level,
 		levels: STAKES.length,
-		nextStep: t.level < STAKES.length - 1 ? Math.max(1, STEP_HANDS - t.atLevel) : 0,
+		nextStep: room.level < STAKES.length - 1 ? Math.max(1, STEP_HANDS - room.atLevel) : 0,
 		dealIn: dealIn(room, t),
 		last: t.last,
 	};
+}
+
+// The most wanted: whoever has the most XP (ties: nobody), for the poster on the floor wall.
+function wanted(room) {
+	let best = -1;
+	let tie = false;
+	room.seats.forEach((s, i) => {
+		if (!s || !B.xpOf(s) || s.dead) return;
+		if (best < 0 || B.xpOf(s) > B.xpOf(room.seats[best])) [best, tie] = [i, false];
+		else if (B.xpOf(s) === B.xpOf(room.seats[best])) tie = true;
+	});
+	return tie ? -1 : best;
 }
 
 // What one seat sees: the floor, plus the table it sits at or watches.
@@ -559,11 +622,20 @@ export function viewFor(room, viewer, now = Date.now()) {
 				watching: w ? w.id : null,
 				jailMs: B.jailed(s, now) ? s.jailUntil - now : 0,
 				bounty: Bar.bountyOn(room, i),
+				dirty: B.dirty(s),
+				dirtyIn: Math.max(0, (s.dirty || 0) - B.dirty(s)), // dirty chips riding on a hand
+				banked: B.banked(s),
+				xp: B.xpOf(s),
+				level: B.levelOf(B.xpOf(s)),
+				dead: !!s.dead,
 			};
 		}),
 		challenges: room.challenges.filter((c) => c.from === viewer || c.to === viewer).map((c) => ({ ...c })),
 		flips: room.flips.filter((f) => f.a === viewer || f.b === viewer).slice(-3).map((f) => ({ ...f })),
 		leader: st.length > 1 && st[0].net > st[1].net ? st[0].seat : -1,
+		wanted: wanted(room),
+		shot: room.shot && { ...room.shot },
+		heat: room.seats[viewer] ? Bar.heatOf(room.seats[viewer]) : 0,
 		standings: st,
 		lastCall: !!room.lastCall,
 		ended: room.ended,

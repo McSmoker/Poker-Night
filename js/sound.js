@@ -83,6 +83,22 @@ const SOUNDS = {
 	siren(a) {
 		for (let k = 0; k < 4; k++) tone(a, { freq: k % 2 ? 660 : 880, type: 'sawtooth', at: k * 0.32, dur: 0.3, vol: 0.06 });
 	},
+	// The wash: a cash register's bell and drawer.
+	register(a) {
+		noise(a, { dur: 0.08, vol: 0.25, freq: 900, q: 2 });
+		tone(a, { freq: 2093, type: 'triangle', at: 0.1, dur: 0.5, vol: 0.12 });
+		tone(a, { freq: 2637, type: 'triangle', at: 0.1, dur: 0.4, vol: 0.06 });
+	},
+	// A mugshot's camera flash.
+	flash(a) {
+		noise(a, { dur: 0.04, vol: 0.3, freq: 5000, q: 1 });
+		tone(a, { freq: 1800, type: 'sine', at: 0.02, dur: 0.5, vol: 0.05, slide: 0.3 });
+	},
+	// One shot.
+	shot(a) {
+		noise(a, { dur: 0.25, vol: 0.9, freq: 400, q: 0.7 });
+		noise(a, { at: 0.02, dur: 0.6, vol: 0.25, freq: 150, q: 0.5 });
+	},
 	deal(a) {
 		noise(a, { dur: 0.05, vol: 0.18, freq: 6000, q: 1 });
 	},

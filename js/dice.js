@@ -302,6 +302,22 @@ export function inPlay(g, i) {
 	return r.fades[i] || 0;
 }
 
+// What seat i bet on the last round, live or over (until the next one).
+export function putIn(g, i) {
+	const r = g.r;
+	if (!r) return 0;
+	return i === r.shooter ? r.line : r.fades[i] || 0;
+}
+
+// Stops the round: every bet goes back (a shot ended the night).
+export function abort(g) {
+	if (!roundLive(g)) return;
+	g.seats.forEach((s, i) => s && (s.stack += inPlay(g, i)));
+	g.r.phase = 'done';
+	g.r.result = { void: true };
+	say(g, 'The round stops. Every bet goes back.');
+}
+
 export const totalChips = (g) => g.seats.reduce((t, s, i) => t + (s ? s.stack + inPlay(g, i) : 0), 0);
 
 export function viewFor(g, viewer) {
@@ -350,6 +366,8 @@ export const diceGame = {
 		}
 	},
 	inPlay,
+	putIn,
+	abort,
 	timeout,
 	canDeal,
 	deal: (g) => startRound(g),

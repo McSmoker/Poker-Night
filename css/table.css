@@ -463,7 +463,7 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 
 /* The Bank window: a dialog over the floor that never outgrows the screen; it scrolls inside. */
 .bank-dlg {
-	width: min(calc(800px * var(--ui)), 100vw - 24px);
+	width: min(calc(1040px * var(--ui)), 100vw - 24px);
 	max-width: none;
 	max-height: calc(100dvh - 24px);
 	padding: 0;
@@ -478,11 +478,12 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .bank-dlg::backdrop { background: rgba(0, 0, 0, 0.65); }
 .bank-inner { zoom: var(--ui); position: relative; /* fitBank() shrinks it to fit */ padding: 14px 16px 16px; }
 .bank-inner .close { position: sticky; top: 0; float: right; z-index: 1; }
-.bank {
-	display: grid; gap: 10px;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-}
-.bank > h2, .bank > .owed { grid-column: 1 / -1; text-align: center; margin: 4px 0 0; }
+.bank { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+/* With crime open: your money on the left, crime on the right. */
+.bank.two { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); align-items: start; }
+.bank-col { display: grid; gap: 12px; align-content: start; min-width: 0; }
+@media (max-width: 760px) { .bank.two { grid-template-columns: minmax(0, 1fr); } }
+.bank > h2, .bank .owed { grid-column: 1 / -1; text-align: center; margin: 4px 0 0; }
 .bank.broke > h2 { color: var(--gold); }
 .bank-card {
 	background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1);
@@ -538,11 +539,13 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .stage .mini-pot { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -30%); display: flex; flex-direction: column-reverse; }
 .stage .mini-pot .chip { --cs: 1.5; }
 .stage .sign {
-	transform: translateX(-50%); min-width: 190px; padding: 3px 12px 4px; text-align: center; line-height: 1.2;
+	transform: translate(-50%, -100%); box-sizing: border-box; padding: 3px 12px 4px; text-align: center; line-height: 1.2;
 	background: #0c0a08; border: 2px solid var(--gold); border-radius: 6px; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
 }
 .stage .sign b { display: block; font: 16px Limelight, Georgia, serif; color: var(--gold); font-weight: 400; }
-.stage .sign small { font-size: 12px; color: #d8ccb8; white-space: nowrap; }
+.stage .sign small { display: block; font-size: 12px; color: #d8ccb8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage .sign .third { color: #a99c86; }
+.stage .sign .pot { color: var(--gold); font-weight: 700; }
 .stage .sign.small { min-width: 140px; }
 .stage .sign.small b { font-size: 13px; }
 .stage .sign.flash { animation: flash 0.7s steps(2, start) infinite; }
@@ -573,11 +576,13 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .panel-box { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: var(--radius); padding: 12px 14px; }
 .panel-box h2 { font-size: 0.75em; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
 .table-list, .people { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.table-list li { display: flex; flex-wrap: wrap; gap: 6px 10px; justify-content: space-between; align-items: center; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.table-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
 .table-list li.hot b { color: #ffb15c; }
-.tl-text { display: grid; }
-.tl-text small, .people small { color: var(--muted); }
-.tl-btns { display: flex; gap: 6px; }
+.tl-title { grid-column: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-stakes { grid-column: 1 / -1; }
+.tl-btns { grid-column: 2; grid-row: 1; display: flex; gap: 6px; }
+.tl-who { grid-column: 1 / -1; margin-top: 2px; }
+.table-list small, .people small { color: var(--muted); }
 .people li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; align-items: center; }
 .people li small { grid-column: 1; }
 .people li button { grid-column: 2; grid-row: 1 / span 2; }
@@ -676,7 +681,23 @@ aside.side {
 }
 .side::-webkit-scrollbar { display: none; }
 .side .standings .nm, .badge { white-space: nowrap; }
-.side .people small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Who's here: one row per player, best night first (who's here and the standings in one list). */
+.side .standings h2 { text-align: left; }
+.side .standings li { grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 0; }
+.side .standings li > .spr { --sz: 36px; grid-row: 1 / span 2; align-self: start; margin: -4px 0; }
+/* Row 1: name and badges, then the night's result and Flip. Row 2: where they are and their money,
+   across the whole row, so nothing gets cut off. */
+.side .standings li .who { grid-column: 2; grid-row: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.side .standings li .who .badge { margin: 0; }
+.side .standings li .line { grid-column: 2 / -1; grid-row: 2; color: var(--muted); white-space: normal; }
+.side .standings li.me .line { color: var(--muted); }
+.side .standings li .right { grid-column: 3; grid-row: 1; display: flex; align-items: center; gap: 8px; }
+.side .standings li .right .net { min-width: 3.6em; }
+.side .standings li .flip-slot { width: 4.2em; display: flex; justify-content: flex-end; }
+.side .standings li .right .small, .side .standings li .right button { padding: 2px 10px; }
+/* You: the rap sheet on top, then your money. */
+.you-box #rap { margin-bottom: 8px; }
 .side[hidden] { display: none; }
 .side .panel-box { padding: 10px 12px; }
 .side .field { margin: 0 0 8px; }
@@ -685,9 +706,24 @@ aside.side {
 .side .host .hint { margin: 0; }
 .table-list li.here b { color: var(--gold); }
 .here-tag { color: var(--gold); }
-.asks-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.asks-list li { display: flex; flex-wrap: wrap; gap: 4px 8px; justify-content: space-between; align-items: center; }
-.asks-list .btns { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+/* Someone asking for money: a small note in the bottom-left corner; a click opens the Bank window. */
+.asks-note {
+	position: fixed;
+	left: calc(12px + env(safe-area-inset-left, 0px));
+	bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+	list-style: none; margin: 0; padding: 0;
+	display: grid; gap: 6px;
+	z-index: 25;
+	max-width: min(280px, calc(100vw - 24px));
+}
+.asks-note li { display: flex; align-items: stretch; background: #000; border: 1px solid var(--gold); border-radius: 10px; overflow: hidden; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5); animation: ask-in 0.25s ease-out; }
+.asks-note li.paid { border-color: #5fbf7f; }
+.asks-note li .ask { flex: 1; border-radius: 0; box-shadow: none; min-width: 0; background: none; border: 0; color: var(--ink); text-align: left; padding: 8px 10px; font: inherit; font-size: 0.9em; cursor: pointer; }
+.asks-note .ask:hover, .asks-note .ask:focus-visible { background: #1a1510; }
+.asks-note li .no { background: none; border: 0; border-radius: 0; min-width: 0; box-shadow: none; border-left: 1px solid #3a3128; color: var(--muted); padding: 0 10px; cursor: pointer; font: inherit; }
+.asks-note .no:hover, .asks-note .no:focus-visible { color: var(--ink); background: #1a1510; }
+@keyframes ask-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .asks-note li { animation: none; } }
 .side .debts { margin: 0 0 8px; padding-left: 1.1em; }
 .side .broke-note { margin: 0 0 8px; color: #ffb15c; font-weight: 600; }
 .challenge .num { width: 6em; }
@@ -876,3 +912,156 @@ button.debt-pill:hover:not(:disabled) { background: #5c2328; }
 @keyframes debt-bit { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(22px); } }
 .seat .stack .owes, .dseat .stack .owes { color: #ff8f80; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .debt-pill, .debt-pill.grew, .debt-bit { animation: none; } }
+
+/* ---------- Crime pays dirty: dirty chips, the vault, the rap sheet, the poster, the paper ---------- */
+:root { --dirty: #8a9a5b; }
+/* Dirty chips: green-grey, smudged. */
+.chip.grimy, .grimy .chip { filter: grayscale(0.55) sepia(0.6) hue-rotate(35deg) brightness(0.78) contrast(1.1); }
+.chip.grimy { position: relative; }
+/* A smudge on a single chip. Bet stacks only take the tint: a smudge there had no box to sit in
+   and spread over the felt as a big dark blot. */
+.dirty-pill .chip::after, .dirty-tag .chip::after {
+	content: ''; position: absolute; inset: 20% 35% 30% 25%; background: #2c2a17aa; border-radius: 50%;
+}
+.dirty-pill, .dirty-tag, .bank-pill { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.dirty-pill .chip, .dirty-tag .chip { --cs: 1.2; margin: 0; display: inline-block; position: relative; }
+.dirty-pill { padding: 2px 8px; border-radius: 999px; background: #2c2f1d; border: 1px dashed var(--dirty); color: #d4dcaa; }
+.dirty-tag { color: #c9d39c; font-size: 0.95em; }
+.bank-pill { padding: 2px 8px; border-radius: 999px; background: #2a231b; border: 1px solid #e8b64c66; }
+.standings .banked { color: var(--gold); }
+.wanted-tag { font-size: 0.75em; font-weight: 800; letter-spacing: 0.08em; color: #1c1408; background: #e8d2a0; padding: 0 4px; border-radius: 3px; }
+
+/* The wash: a pot won with dirty chips in it. */
+.wash-pop {
+	position: absolute; left: 50%; top: 38%; z-index: 30; pointer-events: none;
+	display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 999px;
+	background: #12301f; border: 2px solid #5fd39a; color: #c9f5dc; font-weight: 800; font-size: 1.3em;
+	box-shadow: 0 0 24px #5fd39a66; animation: wash-pop 2.4s ease-out both;
+}
+.wash-pop .chip { --cs: 1.6; margin: 0; display: inline-block; }
+#table-view { position: relative; }
+@keyframes wash-pop {
+	0% { transform: translate(-50%, 10px) scale(0.6); opacity: 0; }
+	15% { transform: translate(-50%, 0) scale(1.08); opacity: 1; }
+	25% { transform: translate(-50%, 0) scale(1); }
+	80% { opacity: 1; }
+	100% { transform: translate(-50%, -40px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .wash-pop { animation: none; } }
+
+/* The rap sheet: your level and the XP bar. */
+.rap { display: grid; gap: 4px; padding: 8px 10px; background: #e8dcc0; color: #2a2116; border-radius: 4px; box-shadow: 2px 3px 0 #0006; font-family: "Courier New", monospace; }
+.rap .rap-level { font-size: 1.15em; letter-spacing: 0.1em; text-transform: uppercase; }
+.rap small { color: #5a4c3e; }
+.xp-bar { height: 10px; background: #0003; border: 1px solid #2a2116; }
+.xp-bar i { display: block; height: 100%; background: repeating-linear-gradient(90deg, #8a2a30 0 6px, #a8343b 6px 12px); }
+.rap.compact { padding: 6px 8px; }
+.crime-level { margin: 10px 0 0; font-size: 0.95em; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); }
+.crime-level.locked { color: var(--muted); }
+.crime-wait { color: var(--gold); font-weight: 600; }
+.crime-block { color: #ffb0a6 !important; }
+.bar-dlg .under-counter { background: #1c1410; border: 1px dashed var(--red); }
+
+/* Heat: four lamps beside your Hustle cards. */
+.heat { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border-radius: 6px; background: #0006; font-size: 0.85em; }
+.heat i { width: 9px; height: 9px; border-radius: 50%; background: #3a2a22; border: 1px solid #0008; }
+.heat i.on { background: radial-gradient(#ffd06a, #e0462e); box-shadow: 0 0 6px #ff7a3a; }
+.hcards .heat { align-self: center; margin-left: 8px; }
+
+/* The heist show: dirty bills, XP, the mugshot. */
+.grimy-bill { filter: grayscale(0.6) sepia(0.5) hue-rotate(35deg) brightness(0.85); }
+.heist-xp { color: var(--gold); font-size: 0.7em; margin-left: 6px; }
+.heist.mugshot { border-color: #e8dcc0; animation: mug-flash 0.5s ease-out both; }
+@keyframes mug-flash { 0% { background: #fff; } 100% { background: var(--panel, #1f1a15); } }
+.mug { display: flex; justify-content: center; padding: 10px 0; }
+.mug-chart {
+	position: relative; width: 200px; height: 170px; display: flex; justify-content: center; align-items: flex-end;
+	background: repeating-linear-gradient(#cfc6b0 0 18px, #bdb39b 18px 19px); border: 3px solid #2a2116;
+}
+.mug-chart .spr { --sz: 120px; margin-bottom: 26px; }
+.mug-plate { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); background: #111; color: #f3ece0; padding: 2px 10px; display: grid; text-align: center; font-family: "Courier New", monospace; line-height: 1.1; }
+.mug-plate small { color: var(--gold); letter-spacing: 0.15em; }
+
+/* The wanted poster on the floor wall. */
+.stage .wanted-poster {
+	width: 66px; padding: 4px 3px; display: grid; justify-items: center; gap: 0;
+	background: #e8d2a0; color: #3a2414; border: 2px solid #7a5a32; box-shadow: 2px 3px 0 #0008; transform: rotate(-3deg);
+	font-family: Georgia, "Times New Roman", serif; line-height: 1;
+}
+.stage .wanted-poster b { font-size: 13px; letter-spacing: 0.06em; }
+.stage .wanted-poster .spr { --sz: 44px; }
+.stage .wanted-poster .nm { font-size: 10px; font-weight: 700; max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage .wanted-poster small { font-size: 9px; }
+/* The dead, in a chalk outline. */
+.stage .fig.dead { filter: grayscale(1) brightness(0.8); }
+.stage .fig.dead::before { content: ''; position: absolute; inset: 30% -10% -4% -10%; border: 2px dashed #f3ece0cc; border-radius: 40%; }
+
+/* The front page: a shot ended the night. */
+.panel.final.paper { max-width: 560px; background: #efe6cf; color: #1d1a14; font-family: Georgia, "Times New Roman", serif; border: 1px solid #a89a78; }
+.panel.final.paper h2 { color: #1d1a14; font-size: 1.1em; text-transform: uppercase; letter-spacing: 0.12em; border-top: 2px solid #1d1a14; padding-top: 6px; }
+.panel.final.paper .final-standings li { border-color: #1d1a1433; }
+.panel.final.paper .final-standings li.me { color: #8a2a30; }
+.panel.final.paper .final-records { color: #4a4232; }
+.panel.final.paper .net.up { color: #1d6b3f; }
+.panel.final.paper .net.down { color: #8a2a30; }
+.panel.final.paper .hint { color: #4a4232; }
+.masthead { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 8px; border-bottom: 3px double #1d1a14; padding-bottom: 4px; }
+.masthead b { font-family: "Old English Text MT", "UnifrakturCook", Georgia, serif; font-size: 1.7em; text-align: center; }
+.masthead small { font-size: 0.7em; text-transform: uppercase; letter-spacing: 0.05em; }
+.masthead small:last-child { text-align: right; }
+.headline { margin: 8px 0 2px; font-size: 2.1em; line-height: 1; text-align: center; font-weight: 900; letter-spacing: 0.02em; }
+.subhead { margin: 0 0 8px; text-align: center; font-style: italic; }
+.paper-pic { display: flex; justify-content: center; align-items: flex-end; gap: 18px; height: 110px; background: #d8ccae; border: 1px solid #1d1a14; filter: grayscale(1) contrast(1.15); margin-bottom: 8px; }
+.paper-pic .spr { --sz: 96px; }
+.paper-pic .spr.down { transform: rotate(90deg) translateX(20px); }
+.story { column-count: 2; column-gap: 16px; text-align: justify; font-size: 0.92em; margin: 0 0 10px; }
+.story::first-letter { font-size: 2.4em; float: left; line-height: 0.9; margin-right: 4px; font-weight: 900; }
+
+/* ---------- Five Card Draw and Blackjack Duel ---------- */
+/* At your draw: click a card to swap it. Picked cards lift and get a red frame. */
+.card.pickable { cursor: pointer; transition: transform 0.12s; }
+.card.pickable:hover { transform: translateY(-4px); }
+.card.picked, .card.picked:hover { transform: translateY(-12px); outline: 3px solid #ff7a6b; outline-offset: 1px; opacity: 0.8; }
+.card.pickable:focus-visible { outline: 3px solid var(--gold); }
+/* Blackjack: two seats face to face, the cards a bit bigger. */
+.bj .seat .card { --w: clamp(30px, 4.4vw, 50px); }
+.bj .seat .tag { font-size: 1em; font-weight: 700; }
+
+/* ---------- the Bank window, laid out ---------- */
+.bank > .bank-head { grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 14px; font-size: 1.4em; }
+.bank > .bank-head .bank-art { transform: scale(0.8); margin: -10px -8px; }
+/* The vault: three money tiles, then a row each to put money in and take it out. */
+.bank .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 6px; }
+.bank .stat { display: grid; gap: 2px; padding: 8px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.08); }
+.bank .stat small { color: var(--muted); font-size: 0.78em; text-transform: uppercase; letter-spacing: 0.06em; }
+.bank .stat b { font-size: 1.1em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bank .stat.banked b { color: var(--gold); }
+.bank .stat.dirty b { color: #b8c48a; }
+.bank .move-row { display: grid; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.bank .move-label { font-weight: 700; font-size: 0.9em; }
+.bank .move-btns { display: flex; gap: 6px; }
+.bank .move-btns button:first-child { flex: 1; }
+/* Crime: the rap sheet and what's stopping you up top, then a grid of jobs per level. */
+.crime-card { gap: 10px; }
+.crime-top { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 1fr); gap: 12px; align-items: center; }
+.crime-status { display: grid; gap: 6px; justify-items: start; }
+.crime-status p { margin: 0; }
+.crime-ready { color: #9fd49a; font-weight: 600; }
+.crime-block { color: #ffb0a6; font-weight: 600; }
+.crime-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 560px) { .crime-grid { grid-template-columns: minmax(0, 1fr); } }
+.crime-grid .crime-opt { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, 0.1); border-top: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; background: rgba(0, 0, 0, 0.22); }
+.crime-grid .crime-opt.locked { opacity: 0.5; }
+.crime-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.crime-head .odds-up { font-size: 0.85em; color: #7bd88f; }
+.crime-head .odds { font-size: 0.8em; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: rgba(232, 182, 76, 0.15); color: var(--gold); white-space: nowrap; }
+.crime-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 0.86em; }
+.crime-facts dt { color: var(--muted); }
+.crime-facts dd { margin: 0; }
+.crime-opt .pick-row { display: flex; gap: 6px; margin-top: auto; align-items: stretch; }
+.crime-opt .pick-row select { padding: 3px 8px; font-size: 0.85em; height: auto; }
+.crime-opt .pick-row select { flex: 1; min-width: 0; width: auto; }
+.crime-opt .pick-row button { flex: 1; }
+.crime-opt .pick-row select + button { flex: 0 0 auto; min-width: 64px; }
+.crime-level { margin: 4px 0 0; padding-bottom: 4px; border-bottom: 1px solid rgba(232, 182, 76, 0.25); }
+@media (max-width: 760px) { .crime-top { grid-template-columns: minmax(0, 1fr); } }

@@ -49,6 +49,8 @@
 			<span class="me">
 				<span id="my-cash" title="Your cash"></span>
 				<span id="my-loan" title="Borrowed cash" hidden></span>
+				<span id="my-dirty" class="dirty-pill" title="Dirty money from crime: bet it at a table, a won pot washes it" hidden></span>
+				<span id="my-bank" class="bank-pill" title="Money in the bank: safe, and it counts in the standings" hidden></span>
 				<button id="my-debt" class="debt-pill" title="What you owe: click for the Bank" hidden></button>
 				<button id="mute-btn" class="small icon" aria-pressed="false" title="Sound on: click to mute">🔊</button>
 				<button id="panel-btn" class="small" aria-expanded="true" aria-controls="side">Hide panel</button>
@@ -115,22 +117,15 @@
 				<h2 id="tables-h">Tables</h2>
 				<ul class="table-list" id="table-list"></ul>
 			</section>
-			<section class="panel-box asks" id="asks-box" aria-labelledby="asks-h" hidden>
-				<h2 id="asks-h">Asking for money</h2>
-				<ul class="asks-list" id="asks"></ul>
-			</section>
-			<section class="panel-box" id="money-box" aria-labelledby="money-h" hidden>
-				<h2 id="money-h">Your money</h2>
+			<section class="panel-box you-box" id="money-box" aria-labelledby="money-h" hidden>
+				<h2 id="money-h">You</h2>
+				<div id="rap" hidden></div>
 				<div id="money"></div>
 			</section>
-			<section class="panel-box" aria-labelledby="people-h">
-				<h2 id="people-h">Who's here</h2>
-				<div id="challenge-box"></div>
-				<ul class="people" id="people"></ul>
-			</section>
 			<section class="panel-box standings" aria-labelledby="standings-h">
-				<h2 id="standings-h">Standings</h2>
-				<ol id="standings"></ol>
+				<h2 id="standings-h">Who's here</h2>
+				<div id="challenge-box"></div>
+				<ol class="people" id="standings"></ol>
 				<p class="records" id="records"></p>
 			</section>
 			<section class="panel-box host" id="host-box-panel" aria-labelledby="host-h" hidden>
@@ -146,7 +141,7 @@
 		</div>
 	</main>
 
-	<dialog id="bank-dlg" class="bank-dlg" aria-label="The Bank window: loans, debts and crime">
+	<dialog id="bank-dlg" class="bank-dlg" aria-label="The Bank window: the vault, loans, debts and crime">
 		<div class="bank-inner">
 			<button id="close-bank" class="small close" aria-label="Close the Bank window">Close</button>
 			<section class="bank" id="bank"></section>
@@ -167,8 +162,9 @@
 		</div>
 	</div>
 	<div id="final" class="overlay" hidden>
-		<div class="panel final">
-			<h2>The night is over</h2>
+		<div class="panel final" id="final-panel">
+			<div id="final-paper" hidden></div>
+			<h2 id="final-h">The night is over</h2>
 			<ol id="final-standings" class="final-standings"></ol>
 			<ul id="final-records" class="final-records"></ul>
 			<div id="final-actions"></div>
@@ -176,6 +172,7 @@
 	</div>
 	<div id="coin" class="coin-flip" hidden aria-live="polite"></div>
 	<dialog id="heist" class="heist" aria-label="Your job" aria-live="polite"></dialog>
+	<ul id="asks" class="asks-note" aria-live="polite" aria-label="Notes: asks for money and debts paid" hidden></ul>
 	<div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
