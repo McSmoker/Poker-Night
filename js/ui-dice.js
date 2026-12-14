@@ -126,8 +126,14 @@ export function renderDice(v, ctx) {
 		li.classList.toggle('me', i === v.you);
 		li.classList.toggle('away', !s.connected);
 		const loaned = v.players[i] ? v.players[i].loaned : 0;
-		const money = el('span', 'stack', `💵 ${fmt(s.stack - loaned)}`);
+		const dirty = v.players[i] ? v.players[i].dirty : 0;
+		const money = el('span', 'stack', `💵 ${fmt(s.stack - loaned - dirty)}`);
 		if (loaned) money.append(el('span', 'loan', ` 💸 ${fmt(loaned)}`));
+		if (dirty) {
+			const d = el('span', 'dirty-tag');
+			d.append(' ', el('i', 'chip c-g grimy'), fmt(dirty));
+			money.append(d);
+		}
 		if (v.players[i] && v.players[i].owes) money.append(el('span', 'owes', ` 🧾 ${fmt(v.players[i].owes)}`));
 		if (v.players[i] && v.players[i].bounty) money.append(el('span', 'bounty-pill', ` 🎯 ${fmt(v.players[i].bounty)}`));
 		li.append(el('b', '', s.name + (i === v.you ? ' (you)' : '')), money);
@@ -171,6 +177,8 @@ function renderPot(v) {
 	}
 	setChips(forBox, mine, 'd:for');
 	setChips(againstBox, theirs, 'd:against');
+	// Dirty chips are bet first: the shooter's side looks grimy while they ride.
+	forBox.classList.toggle('grimy', !!(r && r.phase !== 'done' && v.players[r.shooter] && v.players[r.shooter].dirtyIn));
 	const you = r && r.shooter === v.you;
 	$('d-for').textContent = r ? `${you ? 'Your' : `${name(v, r.shooter)}'s`} bet${mine ? ` · ${fmt(mine)}` : ''}` : '';
 	$('d-against').textContent = r ? `Against${theirs ? ` · ${fmt(theirs)}` : ''}` : '';

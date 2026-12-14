@@ -7,10 +7,13 @@
 //   for a new one. At Street Dice, a shooter who rolls craps on the come-out may roll again
 //   (dice.js asks; see `mulligan` there). Everyone at the table sees "Mulligan!".
 // - Ace up the Sleeve: at Stud, once a hand, on your turn, swap a face-down card for an ace
-//   that's still in the deck. 1 in 5 the dealer notices: you're folded (your chips stay in the
+//   that's still in the deck. If the dealer notices, you're folded (your chips stay in the
 //   pot), stood up and sent to jail, and the whole floor hears the sirens.
-// - Loaded Dice: as the shooter, before the come-out, your roll is a sure 7 or 11. 1 in 5 a
-//   fader spots it: you pay every fader double their bet, lose the dice and go to jail.
+// - Loaded Dice: as the shooter, before the come-out, your roll is a sure 7 or 11. If a fader
+//   spots it, you pay every fader double their bet, lose the dice and go to jail.
+// - Heat: every cheat you play (caught or not) makes the next one easier to spot: caught 1 in 5,
+//   then 1 in 3, 1 in 2, 2 in 3. It cools a step every COOL hands you play clean. A caught cheat
+//   also pays a fine of twice the card's price, like a crime fine (room.js).
 // - Bounty: put cash on another player's head. Whoever takes their last chip collects it;
 //   at the end of the night an uncollected bounty goes back to whoever put it up.
 //
@@ -27,7 +30,27 @@ export const CARDS = {
 	loaded: { title: 'Loaded Dice', price: 200 },
 };
 export const CARRY = 3; // cards you can carry, in all
-export const CATCH = 0.2; // a cheat is caught 1 time in 5
+export const CATCH = [1 / 5, 1 / 3, 1 / 2, 2 / 3]; // odds a cheat is caught, by heat
+export const COOL = 10; // clean hands that cool the heat a step
+
+export const heatOf = (s) => (s && s.heat) || 0;
+const caught = (s, rand) => rand(1000) < CATCH[heatOf(s)] * 1000;
+// A cheat was played: the heat goes up a step, and this hand isn't clean.
+function heatUp(s) {
+	s.heat = Math.min(CATCH.length - 1, heatOf(s) + 1);
+	s.cheated = true;
+	s.clean = 0;
+}
+// A hand seat s was dealt into is over (bank.js): clean hands cool the heat.
+export function cool(s) {
+	if (s.cheated) return void delete s.cheated;
+	if (!heatOf(s)) return;
+	s.clean = (s.clean || 0) + 1;
+	if (s.clean >= COOL) {
+		s.heat--;
+		s.clean = 0;
+	}
+}
 export const BOUNTY_MIN = 100; // times the stakes step
 
 export const cardsOf = (s) => {
@@ -116,7 +139,9 @@ export function sleeve(t, i, k, rand, jail) {
 	const s = g.seats[i];
 	s.cards.sleeve--;
 	h.sleeves = [...(h.sleeves || []), i];
-	if (rand(1000) < CATCH * 1000) {
+	const got = caught(s, rand);
+	heatUp(s);
+	if (got) {
 		say(g, `The dealer grabs ${s.name}'s wrist: an ace up the sleeve! Caught cheating.`);
 		t.G.action(g, i, { move: 'fold' });
 		jail(i, 'sleeve');
@@ -135,10 +160,11 @@ export function loaded(t, i, rand, jail) {
 	const L = t.G.viewFor(g, i).legal;
 	if (!L || !L.loaded) throw new Error("You can't swap the dice now.");
 	s.cards.loaded--;
-	const caught = rand(1000) < CATCH * 1000;
-	loadedRoll(g, caught);
-	if (caught) jail(i, 'loaded');
-	return { caught };
+	const got = caught(s, rand);
+	heatUp(s);
+	loadedRoll(g, got);
+	if (got) jail(i, 'loaded');
+	return { caught: got };
 }
 
 // ---------- bounties ----------

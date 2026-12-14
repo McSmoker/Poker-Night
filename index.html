@@ -49,6 +49,8 @@
 			<span class="me">
 				<span id="my-cash" title="Your cash"></span>
 				<span id="my-loan" title="Borrowed cash" hidden></span>
+				<span id="my-dirty" class="dirty-pill" title="Dirty money from crime: bet it at a table, a won pot washes it" hidden></span>
+				<span id="my-bank" class="bank-pill" title="Money in the bank: safe, and it counts in the standings" hidden></span>
 				<button id="my-debt" class="debt-pill" title="What you owe: click for the Bank" hidden></button>
 				<button id="mute-btn" class="small icon" aria-pressed="false" title="Sound on: click to mute">🔊</button>
 				<button id="panel-btn" class="small" aria-expanded="true" aria-controls="side">Hide panel</button>
@@ -123,6 +125,10 @@
 				<h2 id="money-h">Your money</h2>
 				<div id="money"></div>
 			</section>
+			<section class="panel-box rap-box" id="rap-box" aria-labelledby="rap-h" hidden>
+				<h2 id="rap-h">Rap sheet</h2>
+				<div id="rap"></div>
+			</section>
 			<section class="panel-box" aria-labelledby="people-h">
 				<h2 id="people-h">Who's here</h2>
 				<div id="challenge-box"></div>
@@ -146,7 +152,7 @@
 		</div>
 	</main>
 
-	<dialog id="bank-dlg" class="bank-dlg" aria-label="The Bank window: loans, debts and crime">
+	<dialog id="bank-dlg" class="bank-dlg" aria-label="The Bank window: the vault, loans, debts and crime">
 		<div class="bank-inner">
 			<button id="close-bank" class="small close" aria-label="Close the Bank window">Close</button>
 			<section class="bank" id="bank"></section>
@@ -167,8 +173,9 @@
 		</div>
 	</div>
 	<div id="final" class="overlay" hidden>
-		<div class="panel final">
-			<h2>The night is over</h2>
+		<div class="panel final" id="final-panel">
+			<div id="final-paper" hidden></div>
+			<h2 id="final-h">The night is over</h2>
 			<ol id="final-standings" class="final-standings"></ol>
 			<ul id="final-records" class="final-records"></ul>
 			<div id="final-actions"></div>

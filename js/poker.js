@@ -575,6 +575,21 @@ export function viewFor(g, viewer) {
 
 // Chips this seat has in the pot right now.
 export const inPlay = (g, i) => (handLive(g) && g.seats[i] ? g.seats[i].total : 0);
+// What seat i put into the last hand, live or over (until the next deal).
+export const putIn = (g, i) => (g.hand && g.seats[i] && g.seats[i].inHand ? g.seats[i].total : 0);
+
+// Stops the hand: every bet goes back (a shot ended the night).
+export function abort(g) {
+	if (!handLive(g)) return;
+	for (const s of g.seats) {
+		if (!s || !s.inHand) continue;
+		s.stack += s.total;
+		s.total = 0;
+		s.bet = 0;
+	}
+	Object.assign(g.hand, { phase: 'done', toAct: -1, results: [] });
+	say(g, 'The hand stops. Every bet goes back.');
+}
 
 // One room adapter per variant; they differ only in the rules and the name. Each table gets its
 // own seats array, indexed like the room's: room.js puts a player object in it when they sit down.
@@ -590,6 +605,8 @@ export function pokerAdapter(name, title, rules, opts = {}) {
 		leave: (g, i) => setConnected(g, i, false),
 		joined: (g, i) => Object.assign(g.seats[i], handFields()),
 		inPlay,
+		putIn,
+		abort,
 		timeout(g) {
 			if (!handLive(g)) return;
 			const i = g.hand.toAct;

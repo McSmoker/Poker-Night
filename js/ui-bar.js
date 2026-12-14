@@ -1,11 +1,25 @@
 // The bar: a window on the floor that sells the Hustle cards and takes bounties (rules in js/bar.js).
 import { $, el, fmt, fitBank } from './ui.js';
 
+// Heat: the odds a cheat is caught, by heat step (bar.js CATCH).
+const CAUGHT = ['1 in 5', '1 in 3', '1 in 2', '2 in 3'];
+const isCheat = (kind) => kind === 'sleeve' || kind === 'loaded';
+
+// The heat meter: four lamps, lit up to your heat.
+function heatMeter(heat) {
+	const m = el('span', 'heat');
+	m.title = `Heat: the next cheat is caught ${CAUGHT[heat]}. It cools a step every 10 clean hands.`;
+	m.append(el('small', '', 'Heat'));
+	for (let k = 0; k < CAUGHT.length; k++) m.append(el('i', k <= heat ? 'on' : ''));
+	m.append(el('small', '', CAUGHT[heat]));
+	return m;
+}
+
 export const INFO = {
 	peek: ['img/props/t-siren.png', '👁', 'During a Stud hand, see one face-down card of a player who is still in. They find out someone looked, not who. Once a hand.'],
 	mull: ['img/props/t-hourglass.png', '↺', 'At Stud, on your turn on 3rd street, swap a face-down card for a new one. At Street Dice, roll a come-out craps again.'],
-	sleeve: ['img/props/t-trophy.png', 'A', 'At Stud, on your turn, swap a face-down card for an ace. 1 in 5 the dealer notices: you fold, lose what you put in, and go to jail.'],
-	loaded: ['img/chips-dice.png', '⚅', 'At Street Dice, as the shooter, your come-out is a sure 7 or 11. 1 in 5 a fader spots it: you pay them double and go to jail.'],
+	sleeve: ['img/props/t-trophy.png', 'A', 'At Stud, on your turn, swap a face-down card for an ace. If the dealer notices, you fold, lose what you put in, pay a fine of twice the price and go to jail.'],
+	loaded: ['img/chips-dice.png', '⚅', 'At Street Dice, as the shooter, your come-out is a sure 7 or 11. If a fader spots it, you pay them double, pay a fine of twice the price and go to jail.'],
 };
 
 let send = null;
@@ -40,7 +54,10 @@ function draw() {
 	const held = Object.values(v.cards).reduce((a, n) => a + n, 0);
 	const box = $('bar');
 	const kids = [el('h2', 'bank-head', 'The Bar · Hustle cards')];
-	kids.push(el('p', 'hint', `Paid in cash, never borrowed chips. The money leaves the game. Prices follow the highest stakes on the floor. You carry ${held} of ${v.carry} cards.`));
+	kids.push(el('p', 'hint', `Paid in clean cash, never borrowed or dirty chips. The money leaves the game. Prices follow the highest stakes on the floor. You carry ${held} of ${v.carry} cards.`));
+	const heatRow = el('p', 'hint');
+	heatRow.append(heatMeter(v.heat || 0), ' Every cheat you play makes the next one easier to spot.');
+	kids.push(heatRow);
 	for (const [kind, card] of Object.entries(v.bar)) {
 		const c = el('div', 'bank-card');
 		const h = el('h3', '', `${card.title} · 💵 ${fmt(card.price)}`);
@@ -50,13 +67,33 @@ function draw() {
 		const b = el('button', full ? 'small' : 'primary', full ? `You carry ${v.carry} cards` : `Buy for ${fmt(card.price)}`);
 		b.disabled = full || cash < card.price;
 		b.addEventListener('click', () => send({ t: 'buy', card: kind }));
-		c.append(h, el('p', 'hint', INFO[kind][2]), b);
+		c.append(h, el('p', 'hint', INFO[kind][2] + (isCheat(kind) ? ` Right now: caught ${CAUGHT[v.heat || 0]}.` : '')), b);
 		if (have) c.append(el('p', 'hint', `You carry ${have}.`));
 		if (!full && cash < card.price) c.append(el('p', 'hint', `You have ${fmt(cash)} in cash.`));
 		kids.push(c);
 	}
 	kids.push(bountyCard(v, cash));
+	const g = gunCard(v);
+	if (g) kids.push(g);
 	box.replaceChildren(...kids);
+}
+
+// Under the counter: the gun, for a Don, paid in dirty money.
+function gunCard(v) {
+	const b = v.bank;
+	if (!b || !b.me || b.me.level < b.gun.level) return null;
+	const c = el('div', 'bank-card under-counter');
+	c.append(el('h3', '', `🔫 Under the counter · ${fmt(b.gun.price)} dirty`));
+	c.append(el('p', 'hint', "The barman looks around, then leans in. One shot ends the night: they die, you go to jail for good, and the final standings count everyone's bank."));
+	if (b.me.gun) c.append(el('p', '', 'You carry it. Shoot from the Bank window, on the floor.'));
+	else {
+		const go = el('button', 'crime', `Buy it for ${fmt(b.gun.price)} dirty`);
+		go.disabled = b.me.dirty < b.gun.price;
+		go.addEventListener('click', () => send({ t: 'gun' }));
+		c.append(go);
+		if (b.me.dirty < b.gun.price) c.append(el('p', 'hint', `You have ${fmt(b.me.dirty)} in dirty money.`));
+	}
+	return c;
 }
 
 // Put cash on someone's head.
@@ -130,6 +167,7 @@ export function renderHustle(v, sendFn) {
 		}
 	}
 	if (!row.childElementCount) return;
+	if (v.heat || Object.keys(cards).some((k) => isCheat(k) && cards[k])) row.append(heatMeter(v.heat || 0));
 	box.append(row);
 	const open = hustleOpen && H[hustleOpen] ? hustleOpen : null;
 	if (!open) return;
@@ -151,7 +189,7 @@ export function renderHustle(v, sendFn) {
 	} else if (open === 'sleeve') {
 		pick.append(el('span', 'label', 'Ace up the sleeve for'));
 		H.sleeve.forEach((k) => opt(`face-down card ${k + 1}`, { t: 'sleeve', card: k }));
-		pick.append(el('small', 'hint', '1 in 5 the dealer notices.'));
+		pick.append(el('small', 'hint', `Caught ${CAUGHT[v.heat || 0]} right now.`));
 	}
 	box.append(pick);
 }
