@@ -732,10 +732,12 @@ function renderMoney(v) {
 	const lines = [];
 	if (me.loan) lines.push(`${fmt(me.loan.owed)} to ${me.loan.from}${me.loan.kind === 'gamble' ? ' (a gamble)' : ''}`);
 	for (const d of mine.debts) lines.push(`${fmt(d.amount)} to ${d.to} (debt)`);
-	const show = me.broke || lines.length || me.owedTo || mine.jailMs > 0 || me.banked > 0 || me.dirty > 0;
+	// Always there while the night is on: the Bank window is where your cash goes in the vault.
+	const show = !v.ended;
 	$('money-box').hidden = !show;
 	if (!show) return;
 	box.replaceChildren();
+	if (!me.banked && !me.dirty && !me.broke && !lines.length && !me.owedTo) box.append(el('p', 'hint', 'Bank your cash to keep it safe from robbers: it still counts in the standings.'));
 	if (me.banked || me.dirty) {
 		const p = el('p', 'hint', me.banked ? `In the bank: 🏦 ${fmt(me.banked)}` : '');
 		if (me.dirty) p.append(me.banked ? ' · ' : '', dirtyTag(me.dirty, 'dirty-tag'), ' to wash at a table');
