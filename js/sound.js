@@ -77,6 +77,12 @@ const SOUNDS = {
 		for (let k = 0; k < 5; k++) tone(a, { freq: 2400 + (k % 2) * 500, type: 'square', at: k * 0.07, dur: 0.04, vol: 0.04 });
 		tone(a, { freq: 1900, type: 'triangle', at: 0.45, dur: 0.3, vol: 0.12 });
 	},
+	sneak(a) {
+		for (let k = 0; k < 6; k++) noise(a, { at: k * 0.28, dur: 0.05, vol: 0.12, freq: 700, q: 4 });
+	},
+	siren(a) {
+		for (let k = 0; k < 4; k++) tone(a, { freq: k % 2 ? 660 : 880, type: 'sawtooth', at: k * 0.32, dur: 0.3, vol: 0.06 });
+	},
 	deal(a) {
 		noise(a, { dur: 0.05, vol: 0.18, freq: 6000, q: 1 });
 	},

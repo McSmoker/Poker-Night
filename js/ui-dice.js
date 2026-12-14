@@ -47,12 +47,12 @@ export function renderDice(v, ctx) {
 		now.textContent = youShoot ? `You bet ${fmt(r.line)}. Waiting for others to bet against you` : `${shName} bets ${fmt(r.line)} on themselves. ${fmt(left)} is still open to bet against`;
 	} else if (r.point === null) {
 		now.textContent = youShoot ? 'Your come-out roll' : `${shName}'s come-out roll`;
-		outcome('w', '7 or 11', `${winner} and collects the bets`);
+		outcome('w', '7 or 11', `${winner} and ${youShoot ? "collect" : "collects"} the bets`);
 		outcome('l', '2, 3 or 12', `Craps: ${against} wins`);
 		outcome('', 'Anything else', 'That number becomes the point');
 	} else {
 		now.textContent = youShoot ? `You need another ${r.point} before a 7` : `${shName} needs another ${r.point} before a 7`;
-		outcome('w', `Rolls a ${r.point}`, `${winner} and collects the bets`);
+		outcome('w', `Rolls a ${r.point}`, `${winner} and ${youShoot ? "collect" : "collects"} the bets`);
 		outcome('l', 'Rolls a 7', `${youShoot ? 'You lose' : `${shName} loses`}, ${against} wins, and the dice move on`);
 		outcome('', 'Anything else', 'Nothing happens. Roll again');
 	}
@@ -128,6 +128,8 @@ export function renderDice(v, ctx) {
 		const loaned = v.players[i] ? v.players[i].loaned : 0;
 		const money = el('span', 'stack', `💵 ${fmt(s.stack - loaned)}`);
 		if (loaned) money.append(el('span', 'loan', ` 💸 ${fmt(loaned)}`));
+		if (v.players[i] && v.players[i].owes) money.append(el('span', 'owes', ` 🧾 ${fmt(v.players[i].owes)}`));
+		if (v.players[i] && v.players[i].bounty) money.append(el('span', 'bounty-pill', ` 🎯 ${fmt(v.players[i].bounty)}`));
 		li.append(el('b', '', s.name + (i === v.you ? ' (you)' : '')), money);
 		let tag = '';
 		if (!s.connected) tag = 'Away';
@@ -289,6 +291,11 @@ function renderActions(v, ctx) {
 		const b = el('button', 'raise-go roll', r.point === null ? 'Roll the come-out' : `Roll for the ${r.point}`);
 		b.addEventListener('click', () => ctx.act('roll'));
 		box.append(b);
+		if (L.loaded) {
+			const ld = el('button', 'raise-go roll cheat', 'Roll the loaded dice');
+			ld.addEventListener('click', () => ctx.act('loaded'));
+			box.append(ld, el('div', 'hint', 'A sure 7 or 11. 1 in 5 a fader spots them: you pay them double and go to jail.'));
+		}
 	} else if (L.mulligan) {
 		const again = el('button', 'raise-go roll', 'Mulligan: roll again');
 		again.addEventListener('click', () => ctx.act('mulligan'));

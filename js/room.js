@@ -233,10 +233,25 @@ export function stopWatching(room, i) {
 	if (w) w.watchers = w.watchers.filter((j) => j !== i);
 }
 
+// Settles finished hands with the bank, then pays out the bounties on anyone who lost their last chip.
+function settle(room) {
+	for (const b of Bar.collect(room, B.settleRound(room), tableOf)) B.noteNews(room, { kind: 'bounty', seat: b.by, on: b.on, amount: b.amount });
+}
+
+// A cheat caught at table t: jail, and they stand up when the hand is over. The floor hears it.
+const jailer = (room, t, now) => (i, card) => {
+	const s = room.seats[i];
+	const ms = B.sentence(room);
+	s.jailUntil = now + ms;
+	if (!t.leaving.includes(i)) t.leaving.push(i);
+	say(room, `${s.name} is caught cheating at ${t.title} and goes to jail for ${Math.round(ms / 6000) / 10} minutes.`);
+	B.noteNews(room, { kind: 'cheat', seat: i, card, table: t.title, ms });
+};
+
 // Stands up whoever asked to leave once their hand is over, and fits the stakes to who's left.
 // Call after anything that may have ended a hand.
 export function tidy(room, now = Date.now()) {
-	B.settleRound(room);
+	settle(room);
 	for (const t of room.tables) {
 		if (live(t)) continue;
 		for (const i of t.leaving.slice()) standUp(room, t, i);
@@ -315,7 +330,7 @@ export function deal(room, id) {
 	if (!t) throw new Error('That table is gone.');
 	if (room.ended) throw new Error('The night is over.');
 	if (room.lastCall && t.last !== 'one') throw new Error("Last call: this table's last hand is played.");
-	B.settleRound(room);
+	settle(room);
 	// Every STEP_HANDS hands the stakes go up a step, if the table can still pay them.
 	if (t.atLevel >= STEP_HANDS && t.level < STAKES.length - 1 && payers(t, t.level + 1) >= 2) {
 		setLevel(t, t.level + 1);
@@ -371,6 +386,7 @@ export function endNight(room, now = Date.now()) {
 function finishNight(room) {
 	room.ended = true;
 	room.lastCall = null;
+	Bar.returnBounties(room);
 	for (const t of room.tables.slice()) {
 		for (const i of seated(t)) if (room.tables.includes(t)) standUp(room, t, i);
 		t.watchers = [];
@@ -432,7 +448,10 @@ function mine(room, i, msg) {
 // Everything a seat can ask for, from a browser, a bot or the host's own page. False if unknown.
 export function request(room, seat, msg, now = Date.now()) {
 	const t = msg && msg.t;
-	if (t === 'game') action(room, seat, msg);
+	if (t === 'game' && msg.move === 'loaded') {
+		const x = mine(room, seat, msg);
+		Bar.loaded(x, seat, room.rand, jailer(room, x, now));
+	} else if (t === 'game') action(room, seat, msg);
 	else if (t === 'sit') sit(room, seat, String(msg.table), now);
 	else if (t === 'leave') leave(room, seat);
 	else if (t === 'stay') stay(room, seat);
@@ -449,8 +468,14 @@ export function request(room, seat, msg, now = Date.now()) {
 	else if (t === 'withdraw') B.withdrawOffer(room, seat, Number(msg.id));
 	else if (t === 'accept') (onFloor(room, seat), B.acceptOffer(room, seat, Number(msg.id), now));
 	else if (t === 'pay') B.payEarly(room, seat);
-	else if (t === 'crime') (onFloor(room, seat), B.tryCrime(room, seat, now));
-	else if (t === 'buy') (atBar(room, seat), Bar.buy(room.seats[seat], String(msg.card), B.cash(room.seats[seat])));
+	else if (t === 'crime') (onFloor(room, seat), B.tryCrime(room, seat, now, !!msg.lookout));
+	else if (t === 'pick') (onFloor(room, seat), B.pickpocket(room, seat, Number(msg.to), now));
+	else if (t === 'buy') (atBar(room, seat), Bar.buy(room, seat, String(msg.card), B.cash(room.seats[seat])));
+	else if (t === 'bounty') (atBar(room, seat), Bar.placeBounty(room, seat, Number(msg.on), msg.amount, B.cash(room.seats[seat])));
+	else if (t === 'sleeve') {
+		const x = mine(room, seat, msg);
+		Bar.sleeve(x, seat, Number(msg.card), room.rand, jailer(room, x, now));
+	}
 	else if (t === 'peek') Bar.peek(mine(room, seat, msg), seat, Number(msg.seat), room.rand);
 	else if (t === 'mulligan') Bar.mulligan(mine(room, seat, msg), seat, Number(msg.card));
 	else if (t === 'garnish' && seat === room.host) room.bank.settings.garnish = Math.max(0, Math.min(0.25, Number(msg.value) || 0));
@@ -527,11 +552,13 @@ export function viewFor(room, viewer, now = Date.now()) {
 				look: s.look,
 				stack: s.stack,
 				loaned: B.loaned(s),
+				owes: B.owes(room, i),
 				connected: s.connected,
 				bot: String(s.id).startsWith('bot:'),
 				at: x ? x.id : null,
 				watching: w ? w.id : null,
 				jailMs: B.jailed(s, now) ? s.jailUntil - now : 0,
+				bounty: Bar.bountyOn(room, i),
 			};
 		}),
 		challenges: room.challenges.filter((c) => c.from === viewer || c.to === viewer).map((c) => ({ ...c })),
@@ -544,7 +571,10 @@ export function viewFor(room, viewer, now = Date.now()) {
 		startStack: room.startStack,
 		bank: B.bankView(room, viewer, now),
 		cards: room.seats[viewer] ? { ...Bar.cardsOf(room.seats[viewer]) } : null,
-		bar: Bar.CARDS,
+		bar: Bar.menu(room),
+		carry: Bar.CARRY,
+		bountyMin: Bar.bountyMin(room),
+		news: (room.news || []).filter((n) => !n.only || n.only.includes(viewer)).map((n) => ({ ...n })),
 		hustle: at ? Bar.hustleFor(at, viewer) : null,
 		seats: [],
 		legal: null,

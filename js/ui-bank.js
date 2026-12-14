@@ -140,15 +140,30 @@ function brokeMenu(v, send) {
 		out.push(card('Ask the table', 'img/props/t-gift.png', el('p', 'hint', 'Friends can offer you a loan or a gamble on their own terms.'), amt, button('Ask', '', () => send({ t: 'ask', amount: vals['ask-amt'] }))));
 	}
 
-	out.push(
-		card(
-			'Try crime',
-			'img/crime-mask.png',
-			el('p', 'hint', `${pct(b.crimeOdds)} chance of ${fmt(b.crimeMin)} to ${fmt(b.crimeMax)} chips. Otherwise 1 to 5 minutes in jail.`),
-			button('Try crime', 'crime', () => send({ t: 'crime' })),
-		),
-	);
+	out.push(crimeCard(v, send));
 	return out;
+}
+
+// Crime, broke only, as often as you like. It opens up the more you do it.
+function crimeCard(v, send) {
+	const b = v.bank;
+	const me = b.me;
+	const jobs = me.jobs || 0;
+	const kids = [el('p', 'hint', `Jobs so far: ${jobs}. The more you do, the more opens up.`)];
+	const opt = (title, unlocked, at, text, btn) => {
+		const box = el('div', 'crime-opt' + (unlocked ? '' : ' locked'));
+		box.append(el('b', '', unlocked ? title : `🔒 ${title}`), el('p', 'hint', unlocked ? text : `Opens after ${at} job${at > 1 ? 's' : ''}.`));
+		if (unlocked) box.append(btn);
+		kids.push(box);
+	};
+	opt('A job on your own', true, 0, `${pct(b.crimeOdds)} chance of ${fmt(b.crimeMin)} to ${fmt(b.crimeMax)} chips. Otherwise 1 to 5 minutes in jail.`, button('Try a job', 'crime', () => send({ t: 'crime' })));
+	opt('A job with a lookout', me.lookout, b.lookoutAt, `${pct(b.lookoutOdds)} chance, and half the sentence if you're caught. The lookout keeps ${pct(b.lookoutCut)} of the take.`, button('Bring a lookout', 'crime', () => send({ t: 'crime', lookout: true })));
+	const marks = (me.pickable || []).filter((j) => v.players[j]);
+	const pick = el('div', 'pick-row');
+	for (const j of marks) pick.append(button(v.players[j].name, 'small crime', () => send({ t: 'pick', to: j })));
+	if (!marks.length) pick.append(el('span', 'hint', "Nobody with cash is within reach: they're all in a hand."));
+	opt('Pick a pocket', me.pick, b.pickAt, `${pct(b.pickOdds)} chance to lift ${pct(b.pickShare)} of their cash (at least ${fmt(b.pickMin)}). They notice, but not who. Caught, you go to jail and they know it was you.`, pick);
+	return card('Try crime', 'img/crime-mask.png', ...kids);
 }
 
 function myLoan(v, send) {

@@ -6,11 +6,12 @@ import { $, el, fmt, toast, startCards, endCards, refit } from './ui.js';
 import { renderPoker, resetPokerActions } from './ui-poker.js';
 import { renderDice, resetDiceActions } from './ui-dice.js';
 import { renderBank, openBank } from './ui-bank.js';
-import { renderBar, openBar } from './ui-bar.js';
+import { renderBar, openBar, renderHustle } from './ui-bar.js';
 import { renderFloor } from './ui-floor.js';
 import { decide, isBot, BOT_NAMES } from './bot.js';
 import { LOOKS, LOOK_NAMES, person, avatar, intern } from './sprites.js';
 import { play, isMuted, setMuted } from './sound.js';
+import { showCrimes } from './ui-crime.js';
 
 // One renderer per game; `table` is the id of its markup in index.html. Stud draws on the Hold'em table.
 const SCREENS = {
@@ -459,6 +460,8 @@ function render(v) {
 	if (broke && !app.wasBroke && t) toast("You're out of cash. Press Walk to the Bank in the side panel to borrow, gamble or try crime.", 6000);
 	app.wasBroke = broke;
 	showFlips(v);
+	showCrimes(v);
+	showNews(v);
 	sounds(v);
 	renderFinal(v);
 	renderHost(v);
@@ -488,12 +491,37 @@ function renderTopbar(v) {
 	$('my-cash').textContent = `💵 ${fmt(me ? me.stack - loaned : 0)}`;
 	$('my-loan').textContent = `💸 ${fmt(loaned)}`;
 	$('my-loan').hidden = !loaned;
+	renderDebt(v);
 	const leave = $('leave-table');
 	const t = v.ended ? null : v.table;
 	leave.hidden = !t;
 	if (t) leave.textContent = v.watching ? '← Back to the floor' : t.leaving ? 'Stay seated' : '← Leave table';
 	$('where').textContent = !t ? (v.ended ? 'The night is over' : 'On the floor') : v.watching ? `Watching ${t.title} from the rail` : t.leaving ? `${t.title} · you stand up after this hand` : `${t.title} · ${t.stakes}`;
 }
+
+// What you owe, always in sight while you owe anything. It shakes when it grows, and a win's cut
+// floats off it as it goes to the lender.
+function renderDebt(v) {
+	const pill = $('my-debt');
+	const me = v.players[v.you];
+	const owes = me ? me.owes : 0;
+	const was = app.owed ?? owes;
+	app.owed = owes;
+	pill.hidden = !owes;
+	if (!owes) return;
+	const loan = v.bank && v.bank.me && v.bank.me.loan;
+	pill.replaceChildren(el('span', 'lbl', 'You owe'), el('b', '', fmt(owes)));
+	if (loan && loan.kind === 'gamble') pill.append(el('small', '', `gamble: lose ${fmt(loan.window - loan.spent)} more and it's ${fmt(Math.ceil(loan.amount * v.bank.penalty))}`));
+	else if (v.bank && v.bank.me && v.bank.me.overLimit) pill.append(el('small', '', 'nobody lends to you'));
+	if (owes === was) return;
+	pill.classList.remove('grew', 'paid');
+	void pill.offsetWidth; // restart the animation
+	pill.classList.add(owes > was ? 'grew' : 'paid');
+	const bit = el('span', 'debt-bit ' + (owes > was ? 'up' : 'down'), (owes > was ? '+' : '−') + fmt(Math.abs(owes - was)));
+	pill.append(bit);
+	if (owes > was) play('lose');
+}
+$('my-debt').addEventListener('click', walkToBank);
 
 // Last call, and coin-flip challenges for you or from you.
 function renderBanner(v) {
@@ -611,7 +639,8 @@ function renderStandings(v) {
 	list.replaceChildren();
 	for (const p of v.standings) {
 		const li = el('li', p.seat === v.you ? 'me' : '');
-		const nameBox = el('span', 'who', p.name + (p.seat === v.you ? ' (you)' : ''));
+		const nameBox = el('span', 'who');
+		nameBox.append(el('span', 'nm', p.name + (p.seat === v.you ? ' (you)' : '')));
 		if (p.seat === v.leader) nameBox.append(el('small', 'badge lead', 'chip leader'));
 		const b = v.bank.seats[p.seat];
 		if (b && b.jailMs) nameBox.append(el('small', 'badge bust', 'in jail'));
@@ -707,7 +736,7 @@ function renderTable(v) {
 	endCards();
 	for (const x of Object.values(SCREENS)) if (x.deal !== sc.deal) $(x.deal).replaceChildren();
 	renderDealer(v, $(sc.deal));
-	renderHustle(v);
+	renderHustle(v, send);
 	renderRail(v);
 }
 
@@ -741,40 +770,6 @@ setInterval(() => {
 		if (sc) renderDealer(app.view, $(sc.deal));
 	}
 }, 500);
-
-// Hustle cards you can play right now at Stud: Peek at someone, or a Mulligan on 3rd street.
-function renderHustle(v) {
-	let box = $('hustle');
-	if (!box) {
-		box = el('div', 'hustle');
-		box.id = 'hustle';
-		$('actions').after(box);
-	}
-	box.replaceChildren();
-	const H = v.hustle;
-	const cards = v.cards || {};
-	if (!H) {
-		const carry = [cards.peek && 'Peek', cards.mull && 'Mulligan'].filter(Boolean);
-		if (carry.length && !v.watching) box.append(el('small', 'hint', `You carry: ${carry.join(' and ')}.${v.game === 'stud' ? '' : v.game === 'dice' && cards.mull ? ' A Mulligan lets you re-roll a craps on the come-out.' : ''}`));
-		return;
-	}
-	if (H.peek) {
-		box.append(el('span', 'label', 'Peek at'));
-		for (const j of H.peek) {
-			const b = el('button', 'small', nameOf(v, j));
-			b.addEventListener('click', () => send({ t: 'peek', table: v.at, seat: j }));
-			box.append(b);
-		}
-	}
-	if (H.mull) {
-		box.append(el('span', 'label', 'Mulligan: swap'));
-		H.mull.forEach((k) => {
-			const b = el('button', 'small', `face-down card ${k + 1}`);
-			b.addEventListener('click', () => send({ t: 'mulligan', table: v.at, card: k }));
-			box.append(b);
-		});
-	}
-}
 
 function renderRail(v) {
 	const t = v.table;
@@ -845,6 +840,34 @@ function showFlips(v) {
 }
 
 // Sounds from what changed since the last view: bets go in, dice roll, a pot you won.
+// Floor-wide news: a cheat caught, a bounty collected, your wallet lighter. Each shows once.
+function showNews(v) {
+	const items = v.news || [];
+	const seen = app.newsSeen || (app.newsSeen = new Set());
+	const fresh = items.filter((n) => !seen.has(n.id));
+	items.forEach((n) => seen.add(n.id));
+	if (!app.newsReady) return void (app.newsReady = true); // news from before this page opened stays quiet
+	for (const n of fresh) {
+		const who = n.seat === v.you ? 'You' : nameOf(v, n.seat);
+		if (n.kind === 'cheat') {
+			const how = n.card === 'loaded' ? 'with loaded dice' : 'with an ace up the sleeve';
+			const min = Math.round(n.ms / 6000) / 10;
+			toast(n.seat === v.you ? `🚨 Caught cheating ${how}! ${min} minutes in jail.` : `🚨 Caught cheating! ${who} ${how} at ${n.table}, off to jail.`, 6000);
+			play('siren');
+		} else if (n.kind === 'bounty') {
+			const on = n.on === v.you ? 'you' : nameOf(v, n.on);
+			toast(`🎯 ${who} ${n.seat === v.you ? 'collect' : 'collects'} the ${fmt(n.amount)} bounty on ${on}!`, 6000);
+			play('chips');
+		} else if (n.kind === 'picked') {
+			toast(`👛 Your wallet feels lighter: ${fmt(n.amount)} gone. Someone picked your pocket.`, 6000);
+			play('lose');
+		} else if (n.kind === 'pickCaught') {
+			toast(`👛 You catch ${who} with a hand in your pocket. Off to jail with them.`, 6000);
+			play('siren');
+		}
+	}
+}
+
 function sounds(v) {
 	const was = app.heard || {};
 	const t = v.ended ? null : v.table;

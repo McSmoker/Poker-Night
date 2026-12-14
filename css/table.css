@@ -386,10 +386,10 @@ input:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outl
 .dice-shooter { position: absolute; left: 0; bottom: 4%; transform: translateX(-62%); z-index: 2; }
 .dice-shooter .spr { --sz: clamp(64px, 11vw, 112px); filter: drop-shadow(0 0 4px rgba(232, 182, 76, 0.7)); }
 .dice-pot { position: absolute; inset: 0; pointer-events: none; }
-.dice-pot .side { position: absolute; top: 28%; height: 43%; width: 38%; display: grid; justify-items: center; align-content: end; gap: 2px; padding-bottom: 2%; }
-.dice-pot .side.for { left: 10.7%; }
-.dice-pot .side.against { left: 51.7%; }
-.dice-pot .side > div { display: flex; align-items: flex-end; }
+.dice-pot .pot-side { position: absolute; top: 28%; height: 43%; width: 38%; display: grid; justify-items: center; align-content: end; gap: 2px; padding-bottom: 2%; }
+.dice-pot .pot-side.for { left: 10.7%; }
+.dice-pot .pot-side.against { left: 51.7%; }
+.dice-pot .pot-side > div { display: flex; align-items: flex-end; }
 .dice-pot small { background: rgba(0, 0, 0, 0.55); border-radius: 999px; padding: 0 8px; }
 .dice-pot small { color: rgba(255, 255, 255, 0.8); font-weight: 600; font-variant-numeric: tabular-nums; }
 .dice-pair { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: center; min-height: 72px; }
@@ -639,7 +639,7 @@ button.danger { background: #4a2326; border-color: #6e3035; }
 @media (prefers-reduced-motion: reduce) { .spr.intern::before { animation: none; } }
 
 .people li > .spr { --sz: 40px; grid-row: 1 / span 2; margin: -6px 0; }
-.people li { grid-template-columns: auto 1fr auto; }
+.people li { grid-template-columns: auto minmax(0, 1fr) auto; }
 .people li small { grid-column: 2; }
 .people li button { grid-column: 3; }
 .people li .who { grid-column: 2; }
@@ -659,18 +659,24 @@ button.danger { background: #4a2326; border-color: #6e3035; }
 /* ---------- the side panel ---------- */
 
 /* The game and the side panel side by side. The panel takes no height of its own (contain: size):
-   it is as tall as the floor or the table next to it and scrolls inside, so the page never does. */
+   it is as tall as the floor or the table next to it and scrolls inside, so the page never does.
+   Its column is narrow, and the panel reaches 6rem further left, over the edge of the game: the
+   game keeps its room and the panel's rows don't wrap. */
 .play { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.game.panel-open .play { grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem); }
+.game.panel-open .play { grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem); }
 .game.panel-open { max-width: 1420px; }
 .game.panel-open.on-floor { max-width: 1680px; }
 .main-col { min-width: 0; }
-.side {
-	contain: size; overflow-y: auto; margin-top: 12px;
+aside.side {
+	contain: size; overflow-y: auto; margin-top: 12px; margin-left: -6rem; position: relative; z-index: 6;
+	box-shadow: -18px 0 30px rgba(0, 0, 0, 0.45);
 	display: grid; gap: 10px; align-content: start;
 	background: #1d1813; border: 1px solid #5a4c3e; border-radius: var(--radius); padding: 10px;
-	scrollbar-width: thin;
+	scrollbar-width: none;
 }
+.side::-webkit-scrollbar { display: none; }
+.side .standings .nm, .badge { white-space: nowrap; }
+.side .people small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .side[hidden] { display: none; }
 .side .panel-box { padding: 10px 12px; }
 .side .field { margin: 0 0 8px; }
@@ -739,6 +745,43 @@ button.danger { background: #4a2326; border-color: #6e3035; }
 .hustle .label { color: var(--gold); font-weight: 700; font-size: 0.9em; }
 .hustle .hint { margin: 0; }
 
+/* Your Hustle cards lie under the table, pixel-style: a card each, lit up when you can play it. */
+.hustle { flex-direction: column; }
+.hcards { display: flex; gap: 8px; justify-content: center; }
+.hslot { display: grid; justify-items: center; gap: 2px; padding: 4px 4px 2px; background: none; border: 0; min-height: 0; cursor: default; color: var(--muted); font-size: 0.75em; }
+.hslot:disabled { opacity: 0.55; filter: saturate(0.4); }
+.hslot.live { cursor: pointer; color: var(--ink); }
+.hslot.live .hcard { animation: hcard-glow 1.4s ease-in-out infinite; }
+.hslot.live:hover .hcard, .hslot.open .hcard { transform: translateY(-4px) rotate(-3deg); }
+@keyframes hcard-glow { 50% { box-shadow: 0 0 0 2px var(--gold), 0 0 12px 2px rgba(232, 182, 76, 0.7); } }
+.hcard {
+	--c: var(--gold);
+	display: inline-grid; place-items: center; flex: none; width: 30px; height: 42px;
+	background: var(--card); border: 3px solid #1a1410; outline: 2px solid var(--c); outline-offset: -6px;
+	box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45); transition: transform 0.15s;
+	font: 800 16px/1 monospace; color: var(--c); image-rendering: pixelated;
+}
+.hcard-peek { --c: var(--blue); }
+.hcard-mull { --c: #2e9a63; }
+.hcard-sleeve { --c: var(--red); }
+.hcard-loaded { --c: #9b4fd1; }
+.bank-card h3 .hcard { width: 22px; height: 30px; font-size: 12px; border-width: 2px; outline-offset: -5px; box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45); }
+.hpick { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; }
+button.cheat { background: #5b2a7a; border-color: #9b4fd1; }
+
+/* Bounties: a gold target over a player on the floor, and on their seat plate. */
+.stage .fig .bounty { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 800; padding: 0 5px; border-radius: 4px; background: #3a2608; color: var(--gold); border: 1px solid var(--gold); white-space: nowrap; animation: bounty-bob 1.6s ease-in-out infinite; }
+@keyframes bounty-bob { 50% { transform: translate(-50%, -3px); } }
+.bounty-pill { color: var(--gold); font-weight: 700; }
+.bounty-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bounty-row select, .bounty-row input { font: inherit; min-height: 36px; background: #1a1511; color: var(--ink); border: 1px solid #5a4c3e; border-radius: 6px; padding: 0 6px; }
+.bounty-row input { width: 7em; }
+
+/* The crime ladder at the Bank window. */
+.crime-opt { display: grid; gap: 4px; padding: 8px 0; border-top: 1px dashed rgba(243, 236, 224, 0.15); }
+.crime-opt.locked { opacity: 0.55; }
+.pick-row { display: flex; flex-wrap: wrap; gap: 6px; }
+
 .coin-flip {
 	position: fixed; left: 50%; top: 38%; transform: translate(-50%, -50%); z-index: 40;
 	display: grid; justify-items: center; gap: 10px; padding: 18px 26px;
@@ -757,3 +800,79 @@ button.danger { background: #4a2326; border-color: #6e3035; }
 @keyframes coin-spin { 0% { transform: translateY(30px) scaleX(1); } 25% { transform: translateY(-40px) scaleX(0.1); } 50% { transform: translateY(-60px) scaleX(1); } 75% { transform: translateY(-30px) scaleX(0.1); } 100% { transform: none; } }
 @keyframes coin-say { to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .coin-flip .coin, .coin-flip p { animation: none; opacity: 1; } }
+
+/* ---------- Try crime, played out (js/ui-crime.js) ---------- */
+
+.heist {
+	border: 2px solid #5a4c3e; border-radius: 16px; padding: 18px 26px 20px; width: min(360px, 92vw);
+	background: #120f0c; color: var(--ink); text-align: center; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+	zoom: var(--ui); overflow: hidden;
+}
+.heist::backdrop { background: rgba(5, 4, 3, 0.86); }
+.heist p { margin: 0; }
+.heist-title { font-size: 1.35em; font-weight: 800; letter-spacing: 0.03em; display: flex; justify-content: center; align-items: center; gap: 8px; }
+.heist-title .dots { display: inline-block; animation: heist-dots 1s steps(4) infinite; overflow: hidden; width: 1.2em; text-align: left; }
+@keyframes heist-dots { from { width: 0; } to { width: 1.2em; } }
+.heist-out { margin-top: 10px !important; font-weight: 600; min-height: 1.4em; }
+.heist-street {
+	position: relative; height: 150px; margin-top: 10px; border-radius: 10px; overflow: hidden;
+	background: linear-gradient(#1b2233, #0d0f17 70%, #2a2320 70%, #1d1814);
+}
+.heist-walker { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); }
+.heist-walker .spr { --sz: 96px; display: block; }
+.heist-mask { position: absolute; left: 50%; top: -14px; width: 48px; height: auto; transform: translateX(-50%); }
+.heist.sneaking .heist-walker { animation: heist-sneak 1.9s linear both; }
+@keyframes heist-sneak { from { left: -15%; } to { left: 50%; } }
+.heist.sneaking .heist-mask { animation: heist-bob 0.28s steps(2) infinite; }
+@keyframes heist-bob { 50% { transform: translate(-50%, -3px); } }
+
+.heist.got-away { border-color: #8ee6b2; }
+.heist.got-away .heist-out { color: #8ee6b2; }
+.heist-piggy { position: absolute; left: 14%; bottom: 16px; width: 64px; animation: heist-pop 0.5s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes heist-pop { from { transform: scale(0) rotate(-30deg); } to { transform: none; } }
+.heist-loot {
+	position: absolute; right: 10%; top: 18px; font-size: 2em; color: #8ee6b2; text-shadow: 0 2px 0 #0b3a22;
+	animation: heist-pop 0.5s cubic-bezier(.2, 1.6, .4, 1) 0.15s both;
+}
+.heist-bill { position: absolute; left: 50%; bottom: 60px; font-size: 1.4em; opacity: 0; animation: heist-bill 1.3s ease-out both; }
+@keyframes heist-bill {
+	0% { opacity: 1; transform: translate(-50%, 0) rotate(0); }
+	100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), -110px) rotate(200deg); }
+}
+
+.heist.caught { animation: heist-siren 0.32s steps(1) 6; border-color: var(--red); }
+@keyframes heist-siren { 0% { box-shadow: 0 0 60px 12px rgba(220, 40, 40, 0.8); } 50% { box-shadow: 0 0 60px 12px rgba(50, 90, 255, 0.8); } }
+.heist.caught .heist-street { animation: heist-street 0.32s steps(1) 6; }
+@keyframes heist-street { 0% { background: #4a1418; } 50% { background: #14204a; } }
+.heist.caught .heist-out { color: #ffb0a6; }
+.heist-siren { width: 32px; height: auto; animation: heist-pop 0.3s ease-out both; }
+.heist-bars { position: absolute; left: 50%; bottom: 8px; width: 140px; height: auto; transform: translateX(-50%); animation: heist-slam 0.35s cubic-bezier(.5, 0, 1, .5) both; }
+@keyframes heist-slam { from { transform: translate(-50%, -170px); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+	.heist *, .heist { animation: none !important; }
+	.heist-bill { display: none; }
+}
+
+/* ---------- what you owe, always in sight ---------- */
+
+.debt-pill {
+	position: relative; display: inline-flex; align-items: baseline; gap: 6px; padding: 0.3em 0.9em;
+	background: #4a1d20; border: 1px solid var(--red); color: #ffd0c8; font-weight: 600;
+	animation: debt-throb 2.4s ease-in-out infinite;
+}
+button.debt-pill:hover:not(:disabled) { background: #5c2328; }
+.debt-pill .lbl { font-size: 0.8em; text-transform: uppercase; letter-spacing: 0.08em; color: #ff9b8f; }
+.debt-pill b { font-size: 1.1em; font-variant-numeric: tabular-nums; }
+.debt-pill small { font-size: 0.75em; color: #ffb0a6; font-weight: 500; }
+@keyframes debt-throb { 50% { box-shadow: 0 0 0 3px rgba(200, 51, 58, 0.35), 0 0 14px rgba(200, 51, 58, 0.5); } }
+.debt-pill.grew { animation: debt-shake 0.5s, debt-throb 2.4s ease-in-out 0.5s infinite; }
+@keyframes debt-shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+.debt-bit {
+	position: absolute; right: 8px; top: 100%; font-weight: 800; pointer-events: none;
+	animation: debt-bit 1.6s ease-out forwards;
+}
+.debt-bit.up { color: #ff6b5c; }
+.debt-bit.down { color: #8ee6b2; }
+@keyframes debt-bit { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(22px); } }
+.seat .stack .owes, .dseat .stack .owes { color: #ff8f80; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .debt-pill, .debt-pill.grew, .debt-bit { animation: none; } }

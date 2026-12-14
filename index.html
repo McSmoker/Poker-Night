@@ -49,6 +49,7 @@
 			<span class="me">
 				<span id="my-cash" title="Your cash"></span>
 				<span id="my-loan" title="Borrowed cash" hidden></span>
+				<button id="my-debt" class="debt-pill" title="What you owe: click for the Bank" hidden></button>
 				<button id="mute-btn" class="small icon" aria-pressed="false" title="Sound on: click to mute">🔊</button>
 				<button id="panel-btn" class="small" aria-expanded="true" aria-controls="side">Hide panel</button>
 			</span>
@@ -83,8 +84,8 @@
 						<img class="px" src="img/dice-table.png" alt="" width="319" height="127">
 						<div class="dice-shooter" id="d-shooter"></div>
 						<div class="dice-pot" id="d-pot" hidden>
-							<div class="side for"><div id="d-chips-for"></div><small id="d-for"></small></div>
-							<div class="side against"><div id="d-chips-against"></div><small id="d-against"></small></div>
+							<div class="pot-side for"><div id="d-chips-for"></div><small id="d-for"></small></div>
+							<div class="pot-side against"><div id="d-chips-against"></div><small id="d-against"></small></div>
 						</div>
 					</div>
 					<p class="dice-who" id="d-who"></p>
@@ -174,6 +175,7 @@
 		</div>
 	</div>
 	<div id="coin" class="coin-flip" hidden aria-live="polite"></div>
+	<dialog id="heist" class="heist" aria-label="Your job" aria-live="polite"></dialog>
 	<div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>

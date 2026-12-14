@@ -1,5 +1,5 @@
 // A preview of each screen's look, from a room built with the real rules and no network.
-// test/look.html?screen=floor|poker|stud|dice|bank|jail
+// test/look.html?screen=floor|poker|stud|dice|bank|jail|bar|crime|hustle|loaded
 import * as R from '../js/room.js';
 import * as B from '../js/bank.js';
 import { $, startCards, endCards } from '../js/ui.js';
@@ -19,6 +19,7 @@ const { renderFloor } = await import('../js/ui-floor.js');
 const { renderPoker } = await import('../js/ui-poker.js');
 const { renderDice } = await import('../js/ui-dice.js');
 const { renderBank, openBank } = await import('../js/ui-bank.js');
+const { renderBar, openBar, renderHustle } = await import('../js/ui-bar.js');
 
 const r = R.newRoom(screen === 'poker' ? { tables: ['poker', 'stud', 'dice'] } : {}); // Hold'em is off the floor
 const people = [['Sam', 'berry'], ['Alex', 'kuma'], ['Jo', 'plum'], ['Rin', 'jazz'], ['Max', 'pops'], ['Lee', 'mochi'], ['Kit', 'ribbit'], ['Ash', 'biscuit']];
@@ -27,8 +28,33 @@ for (const n of ['Bot Fox', 'Bot Panda', 'Bot Otter']) R.addPlayer(r, 'bot:' + n
 const go = (i, msg) => R.request(r, i, msg, 0);
 const ctx = { isHost: true, act() {}, removeSeat() {} };
 
+if (screen === 'hustle') {
+	r.seats[0].cards = { peek: 1, sleeve: 1, loaded: 1 };
+	for (const i of [0, 1, 2, 3]) R.sit(r, i, 'stud');
+	R.request(r, 4, { t: 'bounty', on: 1, amount: 300 }, 0);
+	R.deal(r, 'stud');
+	const g = R.table(r, 'stud').g;
+	while (g.hand.toAct !== 0) go(g.hand.toAct, { t: 'game', table: 'stud', move: 'call' });
+}
+if (screen === 'loaded') {
+	r.seats[5].cards = { loaded: 1, mull: 1 };
+	for (const i of [5, 4, 6]) R.sit(r, i, 'dice');
+	R.table(r, 'dice').g.shooter = 5;
+	R.deal(r, 'dice');
+	go(5, { t: 'game', table: 'dice', move: 'stake', amount: 100 });
+	go(4, { t: 'game', table: 'dice', move: 'fade', amount: 100 });
+}
+if (screen === 'bar') {
+	r.seats[0].cards = { peek: 1, sleeve: 1 };
+	R.request(r, 2, { t: 'bounty', on: 1, amount: 250 }, 0);
+}
+if (screen === 'crime') {
+	r.seats[0].stack = 0;
+	r.seats[0].crimes = 2;
+}
 if (screen === 'poker' || screen === 'stud' || screen === 'floor') {
 	const id = screen === 'poker' ? 'poker' : 'stud';
+	if (screen === 'floor') R.request(r, 3, { t: 'bounty', on: 1, amount: 400 }, 0);
 	for (const i of [0, 1, 2, 3, 8, 9]) R.sit(r, i, id);
 	R.deal(r, id);
 	const g = R.table(r, id).g;
@@ -61,11 +87,11 @@ if (screen === 'floor') {
 	R.tidy(r);
 }
 
-const v = R.viewFor(r, screen === 'floor' ? 7 : screen === 'dice' ? 5 : 0);
+const v = R.viewFor(r, screen === 'floor' ? 7 : screen === 'dice' || screen === 'loaded' ? 5 : 0);
 window.view = v;
 const t = v.table;
-$('floor-view').hidden = !!t || screen === 'bank' || screen === 'jail';
-$('game').classList.toggle('on-floor', !t && screen !== 'bank' && screen !== 'jail');
+$('floor-view').hidden = !!t || ['bank', 'jail', 'crime'].includes(screen);
+$('game').classList.toggle('on-floor', !t && !['bank', 'jail', 'crime'].includes(screen));
 $('table-view').hidden = !t;
 if (t) {
 	$(t.game === 'dice' ? 'dice-table' : 'poker-table').hidden = false;
@@ -74,5 +100,11 @@ if (t) {
 	endCards();
 } else if (screen === 'floor') renderFloor(v, { sit() {}, bank() {}, bar() {}, pick() {} });
 renderBank(v, () => {});
-if (screen === 'bank' || screen === 'jail') openBank();
+if (screen === 'bank' || screen === 'jail' || screen === 'crime') openBank();
+if (t) renderHustle(v, () => {});
+if (screen === 'bar') {
+	$('floor-view').hidden = true;
+	renderBar(v, () => {});
+	openBar();
+}
 document.body.dataset.ready = '1';

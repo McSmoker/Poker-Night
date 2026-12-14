@@ -275,13 +275,14 @@ test('a challenge can be declined or withdrawn', () => {
 
 // ---------- the bar ----------
 
-test('the bar sells one Peek and one Mulligan, for cash, on the floor; the money leaves', () => {
+test('the bar sells up to three cards, for cash, on the floor; the money leaves', () => {
 	const r = room(2);
 	R.request(r, 0, { t: 'buy', card: 'peek' });
+	R.request(r, 0, { t: 'buy', card: 'peek' });
 	R.request(r, 0, { t: 'buy', card: 'mull' });
-	eq(r.seats[0].stack, 850);
-	eq(R.viewFor(r, 0).cards, { peek: 1, mull: 1 });
-	throws(() => R.request(r, 0, { t: 'buy', card: 'peek' }), 'one of each');
+	eq(r.seats[0].stack, 800);
+	eq(R.viewFor(r, 0).cards, { peek: 2, mull: 1, sleeve: 0, loaded: 0 });
+	throws(() => R.request(r, 0, { t: 'buy', card: 'sleeve' }), 'three in all');
 	R.sit(r, 1, 'stud');
 	throws(() => R.request(r, 1, { t: 'buy', card: 'peek' }), 'at a table');
 	r.seats[1].stack = 0;
@@ -290,9 +291,100 @@ test('the bar sells one Peek and one Mulligan, for cash, on the floor; the money
 	throws(() => R.request(r, 1, { t: 'buy', card: 'peek' }), 'not with borrowed chips');
 });
 
+test('bar prices go up with the highest stakes on the floor', () => {
+	const r = room(2);
+	eq(R.viewFor(r, 0).bar.sleeve.price, 200);
+	T(r, 'dice').g.mult = 5;
+	eq(R.viewFor(r, 0).bar.sleeve.price, 1000);
+	eq(R.viewFor(r, 0).bountyMin, 500);
+	R.request(r, 0, { t: 'buy', card: 'peek' });
+	eq(r.seats[0].stack, 750);
+});
+
+test('Ace up the Sleeve: an ace from the deck, unless the dealer notices', () => {
+	const r = room(3, 'stud');
+	R.deal(r, 'stud');
+	const g = T(r, 'stud').g;
+	const i = g.hand.toAct;
+	r.seats[i].cards = { sleeve: 2 };
+	const k = R.viewFor(r, i).hustle.sleeve[0];
+	r.rand = (n) => (n === 1000 ? 999 : 0); // not caught; the first ace left in the deck
+	R.request(r, i, { t: 'sleeve', table: 'stud', card: k });
+	eq(P.rankOf(r.seats[i].hole[k]), 12);
+	eq(new Set([...[0, 1, 2].flatMap((j) => r.seats[j].hole), ...g.hand.deck.slice(g.hand.ptr)]).size, 52, 'swapped, not copied');
+	ok(!(R.viewFor(r, i).hustle || {}).sleeve, 'once a hand');
+	eq(r.seats[i].cards.sleeve, 1);
+});
+
+test('caught with an ace up the sleeve: folded, jailed, stood up, and everyone hears it', () => {
+	const r = room(3, 'stud');
+	R.deal(r, 'stud');
+	const g = T(r, 'stud').g;
+	const i = g.hand.toAct;
+	r.seats[i].cards = { sleeve: 1 };
+	const k = R.viewFor(r, i).hustle.sleeve[0];
+	r.rand = () => 0;
+	R.request(r, i, { t: 'sleeve', table: 'stud', card: k }, 0);
+	ok(r.seats[i].folded);
+	ok(B.jailed(r.seats[i], 1));
+	ok(T(r, 'stud').leaving.includes(i));
+	for (const j of [0, 1, 2]) ok(R.viewFor(r, j).news.some((n) => n.kind === 'cheat' && n.seat === i));
+	foldOut(r, 'stud');
+	R.tidy(r, 0);
+	eq(R.tableOf(r, i), null, 'off to jail');
+});
+
+test('Loaded Dice: a sure natural, or caught and paying the faders double', () => {
+	const r = room(3, 'dice');
+	const g = T(r, 'dice').g;
+	g.shooter = 0;
+	r.seats[0].cards = { loaded: 2 };
+	const round = () => {
+		R.deal(r, 'dice');
+		R.request(r, 0, { t: 'game', table: 'dice', move: 'stake', amount: 100 });
+		R.request(r, 1, { t: 'game', table: 'dice', move: 'fade', amount: 60 });
+		R.request(r, 2, { t: 'game', table: 'dice', move: 'fade', amount: 40 });
+		eq(R.viewFor(r, 0).legal, { roll: true, loaded: true });
+	};
+	round();
+	r.rand = () => 999;
+	R.request(r, 0, { t: 'game', table: 'dice', move: 'loaded' }, 0);
+	ok([7, 11].includes(g.r.result.total));
+	eq([r.seats[0].stack, r.seats[1].stack, r.seats[2].stack], [1100, 940, 960]);
+	round();
+	r.rand = () => 0;
+	R.request(r, 0, { t: 'game', table: 'dice', move: 'loaded' }, 0);
+	eq([r.seats[0].stack, r.seats[1].stack, r.seats[2].stack], [900, 1060, 1040], 'the line lost, and as much again');
+	ok(B.jailed(r.seats[0], 1));
+	eq(R.tableOf(r, 0), null);
+	ok(g.shooter !== 0, 'the dice move on');
+});
+
+test('a bounty goes to whoever takes the last chip, or back at the end of the night', () => {
+	const r = room(3);
+	throws(() => R.request(r, 0, { t: 'bounty', on: 0, amount: 100 }), 'not yourself');
+	throws(() => R.request(r, 0, { t: 'bounty', on: 1, amount: 50 }), 'at least 100');
+	R.request(r, 0, { t: 'bounty', on: 1, amount: 200 });
+	R.request(r, 2, { t: 'bounty', on: 1, amount: 100 });
+	eq(R.viewFor(r, 2).players[1].bounty, 300);
+	eq(r.seats[0].stack, 800);
+	// P2 takes all of P1's chips in a coin flip.
+	r.seats[1].stack = 300;
+	r.rand = () => 1;
+	const id = R.challenge(r, 1, 2, 300);
+	r.rand = () => 0; // the coin falls for P2
+	R.request(r, 2, { t: 'answer', id, yes: true });
+	eq(r.seats[2].stack, 900 + 300 + 300);
+	eq(R.viewFor(r, 0).players[1].bounty, 0);
+	ok(R.viewFor(r, 0).news.some((n) => n.kind === 'bounty' && n.seat === 2 && n.amount === 300));
+	R.request(r, 0, { t: 'bounty', on: 2, amount: 100 });
+	R.endNight(r);
+	eq(r.seats[0].stack, 800, 'nobody collected: it comes back');
+});
+
 test('Peek at Stud: you see one of their face-down cards; they know someone looked', () => {
 	const r = room(3, 'stud');
-	r.seats[0].cards = { peek: 1, mull: 0 };
+	r.seats[0].cards = { peek: 1 };
 	R.deal(r, 'stud');
 	const v0 = R.viewFor(r, 0);
 	ok(v0.hustle.peek.includes(1));
@@ -310,7 +402,7 @@ test('Mulligan at Stud: on your turn on 3rd street, swap a face-down card', () =
 	R.deal(r, 'stud');
 	const g = T(r, 'stud').g;
 	const i = g.hand.toAct;
-	r.seats[i].cards = { peek: 0, mull: 1 };
+	r.seats[i].cards = { mull: 1 };
 	const before = r.seats[i].hole[0];
 	R.request(r, i, { t: 'mulligan', table: 'stud', card: 0 });
 	ok(r.seats[i].hole[0] !== before);
@@ -323,7 +415,7 @@ test('Mulligan at dice: a come-out craps may be rolled again, once', () => {
 	const rolls = []; // rand(6) results: a die shows one more
 	g.rand = () => rolls.shift() ?? 0;
 	g.shooter = 0;
-	r.seats[0].cards = { peek: 0, mull: 1 };
+	r.seats[0].cards = { mull: 1 };
 	R.deal(r, 'dice');
 	R.request(r, 0, { t: 'game', table: 'dice', move: 'stake', amount: 100 });
 	R.request(r, 1, { t: 'game', table: 'dice', move: 'fade', amount: 100 });
