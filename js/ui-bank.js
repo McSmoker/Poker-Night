@@ -1,4 +1,4 @@
-// Back to the Table: the broke menu, your loan and debts, and other players' requests.
+// The Bank window: the vault, the broke menu, crime, your loan and debts, and other players' requests.
 import { $, el, fmt, fitBank } from './ui.js';
 import { avatar, intern } from './sprites.js';
 
@@ -10,7 +10,7 @@ let hasContent = false;
 
 // The Bank is a window over the screen, opened from the Bank on the floor or the side panel. It's sized
 // to the screen and scrolls inside itself. Returns false when there's nothing for you there.
-// The broke menu (borrow, gamble, crime) only works on the floor.
+// The vault, the broke menu (borrow, gamble) and crime only work on the floor.
 export function openBank() {
 	const d = $('bank-dlg');
 	if (!hasContent) return false;
@@ -90,8 +90,8 @@ function button(text, cls, onClick, disabled = false) {
 
 function brokeMenu(v, send) {
 	const b = v.bank;
-	if (v.at) return [card("You're out of cash", el('p', 'hint', 'Leave the table and walk to the Bank window on the floor to borrow, gamble or try crime.'))];
-	const out = [bankHead()];
+	if (v.at) return [card("You're out of cash", el('p', 'hint', 'Leave the table and walk to the Bank window on the floor to borrow or gamble.'))];
+	const out = [];
 	const max = b.bankMax;
 
 	// Bank loan and bank gamble share one amount.
@@ -140,30 +140,106 @@ function brokeMenu(v, send) {
 		out.push(card('Ask the table', 'img/props/t-gift.png', el('p', 'hint', 'Friends can offer you a loan or a gamble on their own terms.'), amt, button('Ask', '', () => send({ t: 'ask', amount: vals['ask-amt'] }))));
 	}
 
-	out.push(crimeCard(v, send));
 	return out;
 }
 
-// Crime, broke only, as often as you like. It opens up the more you do it.
+// The vault: clean cash in, any money out. Banked money is safe from robbers and the gun, and it
+// counts in the standings, but you can't bet it.
+function vaultCard(v, send) {
+	const me = v.bank.me;
+	const kids = [el('p', '', `In the bank: 🏦 ${fmt(me.banked)} · in hand: 💵 ${fmt(me.cash)}${me.dirty ? ` · 🦠 ${fmt(me.dirty)} dirty` : ''}`)];
+	if (me.cash > 0) {
+		const amt = num('dep-amt', me.cash, 1, me.cash, 1);
+		const row = el('div', 'offer-row');
+		row.append(button('Bank it', 'primary small', () => send({ t: 'deposit', amount: vals['dep-amt'] }), me.busy), button(`Bank all ${fmt(me.cash)}`, 'small', () => send({ t: 'deposit', amount: 'all' }), me.busy));
+		kids.push(amt, row);
+	}
+	if (me.banked > 0) {
+		const amt = num('wd-amt', Math.min(me.banked, 500), 1, me.banked, 1);
+		kids.push(amt, button('Take it out', 'small', () => send({ t: 'withdraw-bank', amount: vals['wd-amt'] }), me.busy));
+	}
+	kids.push(el('p', 'hint', me.dirty ? "The bank only takes clean cash. Dirty chips come out clean from a pot you win: bet them at a table." : "Banked money can't be bet or robbed, and it counts in the standings. Fines come out of it first."));
+	return card('The vault', 'img/props/t-piggy.png', ...kids);
+}
+
+// The rap sheet: your level and the XP bar to the next one.
+export function rapSheet(me, levels, compact = false) {
+	const box = el('div', 'rap' + (compact ? ' compact' : ''));
+	const [name] = levels[me.level];
+	const from = levels[me.level][1];
+	const to = me.next;
+	const bar = el('div', 'xp-bar');
+	const fill = el('i', '');
+	fill.style.width = to == null ? '100%' : `${Math.round(((me.xp - from) / (to - from)) * 100)}%`;
+	bar.append(fill);
+	bar.setAttribute('role', 'meter');
+	bar.setAttribute('aria-valuemin', from);
+	bar.setAttribute('aria-valuemax', to ?? me.xp);
+	bar.setAttribute('aria-valuenow', me.xp);
+	bar.setAttribute('aria-label', 'XP');
+	box.append(el('b', 'rap-level', name), bar, el('small', '', to == null ? `${me.xp} XP · top of the ladder` : `${me.xp} / ${to} XP to ${levels[me.level + 1][0]} · ${me.jobs} job${me.jobs === 1 ? '' : 's'}`));
+	return box;
+}
+
+const secs = ([a, b]) => (b < 120 ? `${a}–${b} s` : `${Math.round(a / 60)}–${Math.round(b / 60)} min`);
+
+// Crime: for anyone with empty pockets. One XP bar; levels open the crimes above.
 function crimeCard(v, send) {
 	const b = v.bank;
 	const me = b.me;
-	const jobs = me.jobs || 0;
-	const kids = [el('p', 'hint', `Jobs so far: ${jobs}. The more you do, the more opens up.`)];
-	const opt = (title, unlocked, at, text, btn) => {
-		const box = el('div', 'crime-opt' + (unlocked ? '' : ' locked'));
-		box.append(el('b', '', unlocked ? title : `🔒 ${title}`), el('p', 'hint', unlocked ? text : `Opens after ${at} job${at > 1 ? 's' : ''}.`));
-		if (unlocked) box.append(btn);
-		kids.push(box);
-	};
-	opt('A job on your own', true, 0, `${pct(b.crimeOdds)} chance of ${fmt(b.crimeMin)} to ${fmt(b.crimeMax)} chips. Otherwise 1 to 5 minutes in jail.`, button('Try a job', 'crime', () => send({ t: 'crime' })));
-	opt('A job with a lookout', me.lookout, b.lookoutAt, `${pct(b.lookoutOdds)} chance, and half the sentence if you're caught. The lookout keeps ${pct(b.lookoutCut)} of the take.`, button('Bring a lookout', 'crime', () => send({ t: 'crime', lookout: true })));
-	const marks = (me.pickable || []).filter((j) => v.players[j]);
-	const pick = el('div', 'pick-row');
-	for (const j of marks) pick.append(button(v.players[j].name, 'small crime', () => send({ t: 'pick', to: j })));
-	if (!marks.length) pick.append(el('span', 'hint', "Nobody with cash is within reach: they're all in a hand."));
-	opt('Pick a pocket', me.pick, b.pickAt, `${pct(b.pickOdds)} chance to lift ${pct(b.pickShare)} of their cash (at least ${fmt(b.pickMin)}). They notice, but not who. Caught, you go to jail and they know it was you.`, pick);
-	return card('Try crime', 'img/crime-mask.png', ...kids);
+	const kids = [rapSheet(me, b.levels)];
+	if (me.waiting) kids.push(el('p', 'crime-wait', `You hang around ${me.waiting}, waiting for the showdown…`));
+	else if (me.crimeBlock) {
+		const p = el('p', 'hint crime-block', me.crimeBlock);
+		kids.push(p);
+		if (me.cash > 0 && !me.busy && /bank your cash/.test(me.crimeBlock)) kids.push(button(`Bank all ${fmt(me.cash)} and empty your pockets`, 'small', () => send({ t: 'deposit', amount: 'all' })));
+	}
+	const can = !me.crimeBlock;
+	const pct2 = (x) => Math.round(x * 100) + '%';
+	for (let lvl = 0; lvl < b.levels.length; lvl++) {
+		const [lname, need] = b.levels[lvl];
+		const open = me.level >= lvl;
+		const head = el('h4', 'crime-level' + (open ? '' : ' locked'), open ? lname : `🔒 ${lname} · ${need} XP`);
+		kids.push(head);
+		for (const [kind, C] of Object.entries(b.crimeMenu)) {
+			if (C.level !== lvl) continue;
+			const box = el('div', 'crime-opt' + (open ? '' : ' locked'));
+			const take = C.take ? `${fmt(C.take[0])}–${fmt(C.take[1])}${kind === 'barburg' ? ' + a bar card' : ''}` : kind === 'robpot' ? 'the pot' : kind === 'rob' ? 'half their cash in hand' : `${pct2(C.share)} of their cash (at least ${fmt(C.min)})`;
+			const fine = C.fine ? `fine ${fmt(C.fine)}` : kind === 'robpot' ? 'fine: the pot, to the players' : `fine ${C.fineX > 1 ? C.fineX + '× ' : ''}what you went for, to them`;
+			box.append(el('b', '', C.title), el('p', 'hint', `${pct2(C.odds)} · ${take} · caught: ${fine}, ${secs(C.jail)} in jail · +${C.xp} XP`));
+			if (open) {
+				const row = el('div', 'pick-row');
+				if (C.target === 'player') {
+					const marks = me.pickable.filter((j) => v.players[j]);
+					for (const j of marks) row.append(button(v.players[j].name, 'small crime', () => send({ t: 'crime', kind, target: j }), !can));
+					if (!marks.length) row.append(el('span', 'hint', 'Nobody with money in hand is within reach.'));
+				} else if (C.target === 'table') {
+					for (const id of me.robbable) {
+						const t = v.tables.find((x) => x.id === id);
+						row.append(button(`${t ? t.title : id}${t && t.pot ? ` · pot ${fmt(t.pot)}` : ''}`, 'small crime', () => send({ t: 'crime', kind, target: id }), !can));
+					}
+					if (!me.robbable.length) row.append(el('span', 'hint', 'No hand going right now.'));
+				} else row.append(button(C.title, 'small crime', () => send({ t: 'crime', kind }), !can));
+				box.append(row);
+			}
+			kids.push(box);
+		}
+	}
+	// The Don's level: the gun.
+	const gunBox = el('div', 'crime-opt' + (me.level >= b.gun.level ? '' : ' locked'));
+	gunBox.append(el('b', '', 'Shoot someone'), el('p', 'hint', `The bar sells a Don a gun under the counter: ${fmt(b.gun.price)} in dirty money. It always works. They die, you go to jail for good, and the night ends.`));
+	if (me.gun) {
+		const row = el('div', 'pick-row');
+		v.players.forEach((p, j) => {
+			if (!p || j === v.you || p.dead) return;
+			row.append(button(`🔫 ${p.name}`, 'small crime', () => {
+				if (confirm(`Shoot ${p.name}? The night ends at once.`)) send({ t: 'shoot', on: j });
+			}, !can));
+		});
+		gunBox.append(row);
+	} else if (me.level >= b.gun.level) gunBox.append(el('p', 'hint', 'You have no gun yet: ask at the bar.'));
+	kids.push(gunBox);
+	return card('Crime', 'img/crime-mask.png', ...kids);
 }
 
 function myLoan(v, send) {
@@ -236,9 +312,12 @@ export function renderBank(v, send) {
 	}
 	const mine = b.seats[v.you] || { debts: [] };
 	const myOffers = b.offers.filter((o) => o.from === v.you).map((o) => [o.id, o.to]);
+	const me = b.me;
 	const key = JSON.stringify([
-		!!v.at, b.me.broke, b.me.asking, b.me.loan, b.me.cash, b.me.busy, mine.debts, mine.jailMs > 0, b.me.owedTo,
+		!!v.at, me.broke, me.asking, me.loan, me.cash, me.busy, mine.debts, mine.jailMs > 0, me.owedTo,
 		b.requests, myOffers, b.offers.filter((o) => o.to === v.you), b.bankMax,
+		me.banked, me.dirty, me.xp, me.jobs, me.crimeBlock, me.waiting, me.pickable, me.robbable, me.gun, me.dead, b.crimeMenu,
+		v.players.map((p) => p && [p.name, p.dead]),
 	]);
 	jailEnds = mine.jailMs ? Date.now() + mine.jailMs : 0;
 	if (key === shape) return tickJail();
@@ -246,8 +325,14 @@ export function renderBank(v, send) {
 
 	const focus = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
 	const parts = [];
-	if (mine.jailMs > 0) parts.push(card('In jail', jailScene(v), Object.assign(el('p', '', 'Out in '), { id: 'jail-left' }), el('p', 'hint', 'You got caught. When you get out you can try again, or borrow.')));
-	else if (b.me.broke) parts.push(...brokeMenu(v, send));
+	const forever = mine.jailMs > 864e5;
+	if (mine.jailMs > 0) parts.push(card('In jail', jailScene(v), Object.assign(el('p', '', forever ? 'For the rest of the night.' : 'Out in '), { id: forever ? '' : 'jail-left' }), el('p', 'hint', forever ? 'You fired the shot.' : 'You got caught. When you get out you can try again, or borrow.')));
+	if (!v.at && !b.me.dead) {
+		parts.push(bankHead());
+		if (!mine.jailMs) parts.push(vaultCard(v, send));
+	}
+	if (b.me.broke && !mine.jailMs) parts.push(...brokeMenu(v, send));
+	if (!v.at && !mine.jailMs && !b.me.dead) parts.push(crimeCard(v, send));
 	if (b.me.loan) parts.push(...myLoan(v, send));
 	if (mine.debts.length) {
 		const list = el('ul', 'debts');

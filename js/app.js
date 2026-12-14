@@ -5,13 +5,13 @@ import { makeCode, cleanCode, hostTable, joinTable } from './net.js';
 import { $, el, fmt, toast, startCards, endCards, refit } from './ui.js';
 import { renderPoker, resetPokerActions } from './ui-poker.js';
 import { renderDice, resetDiceActions } from './ui-dice.js';
-import { renderBank, openBank } from './ui-bank.js';
+import { renderBank, openBank, rapSheet } from './ui-bank.js';
 import { renderBar, openBar, renderHustle } from './ui-bar.js';
 import { renderFloor } from './ui-floor.js';
 import { decide, isBot, BOT_NAMES } from './bot.js';
 import { LOOKS, LOOK_NAMES, person, avatar, intern } from './sprites.js';
 import { play, isMuted, setMuted } from './sound.js';
-import { showCrimes } from './ui-crime.js';
+import { showCrimes, washPop } from './ui-crime.js';
 
 // One renderer per game; `table` is the id of its markup in index.html. Stud draws on the Hold'em table.
 const SCREENS = {
@@ -410,11 +410,11 @@ const ctx = () => ({
 // Walk to the Bank: from a table you stand up first (after the hand), then the window opens on the floor.
 function walkToBank() {
 	const v = app.view;
-	if (v.at && v.bank.me.broke) {
+	if (v.at && (v.bank.me.broke || v.players[v.you].stack === 0)) {
 		app.bankOnFloor = true;
 		send({ t: 'leave' });
 		toast('You stand up and walk to the Bank window.');
-	} else if (!openBank()) toast("The Bank is for players who are out of cash, owe money or are asked for some. There's nothing for you there now.");
+	} else if (!openBank()) toast('The Bank window is on the floor: leave the table first.');
 }
 
 $('leave-table').addEventListener('click', () => {
@@ -446,6 +446,7 @@ function render(v) {
 	renderTableList(v);
 	renderAsks(v);
 	renderMoney(v);
+	renderRap(v);
 	renderPeople(v);
 	renderStandings(v);
 	renderBank(v, send);
@@ -457,7 +458,7 @@ function render(v) {
 	}
 	// Broke at a table: say once where to go.
 	const broke = !!(v.bank && v.bank.me && v.bank.me.broke);
-	if (broke && !app.wasBroke && t) toast("You're out of cash. Press Walk to the Bank in the side panel to borrow, gamble or try crime.", 6000);
+	if (broke && !app.wasBroke && t) toast("You're out of cash. Press Walk to the Bank in the side panel to borrow, gamble or turn to crime.", 6000);
 	app.wasBroke = broke;
 	showFlips(v);
 	showCrimes(v);
@@ -471,7 +472,7 @@ function render(v) {
 const floorHandlers = {
 	sit: (id) => send({ t: 'sit', table: id }),
 	bank() {
-		if (!openBank()) toast("The Bank is for players who are out of cash. Come back when you're broke.");
+		if (!openBank()) toast("The Bank window is closed: the night is over.");
 	},
 	bar: () => openBar(),
 	pick(i) {
@@ -485,12 +486,26 @@ const floorHandlers = {
 	},
 };
 
+// Dirty chips: drawn grimy, with what's left to wash.
+export function dirtyTag(n, cls = 'dirty-pill') {
+	const t = el('span', cls);
+	t.append(el('i', 'chip c-g grimy'), ` ${fmt(n)}`);
+	t.title = 'Dirty money: bet it at a table, a won pot washes it';
+	return t;
+}
+
 function renderTopbar(v) {
 	const me = v.players[v.you];
 	const loaned = me ? me.loaned : 0;
-	$('my-cash').textContent = `💵 ${fmt(me ? me.stack - loaned : 0)}`;
+	const dirty = me ? me.dirty : 0;
+	$('my-cash').textContent = `💵 ${fmt(me ? me.stack - loaned - dirty : 0)}`;
 	$('my-loan').textContent = `💸 ${fmt(loaned)}`;
 	$('my-loan').hidden = !loaned;
+	const d = $('my-dirty');
+	d.hidden = !dirty;
+	d.replaceChildren(el('i', 'chip c-g grimy'), ` Dirty ${fmt(dirty)}`);
+	$('my-bank').textContent = `🏦 ${fmt(me ? me.banked : 0)}`;
+	$('my-bank').hidden = !(me && me.banked);
 	renderDebt(v);
 	const leave = $('leave-table');
 	const t = v.ended ? null : v.table;
@@ -576,6 +591,8 @@ function renderTableList(v) {
 }
 
 function whereText(v, p) {
+	if (p.dead) return 'dead';
+	if (p.jailMs > 864e5) return 'in jail for good';
 	if (p.jailMs) return 'in jail';
 	if (p.at) return 'at ' + v.tables.find((t) => t.id === p.at).title;
 	if (p.watching) return 'watching ' + v.tables.find((t) => t.id === p.watching).title;
@@ -591,8 +608,11 @@ function renderPeople(v) {
 		if (!p) return;
 		const li = el('li', i === v.you ? 'me' : '');
 		const loan = p.loaned ? ` 💸 ${fmt(p.loaned)}` : '';
-		li.append(avatar(p, p.connected ? 'still' : 'nap', 'list' + i), el('span', 'who', `${p.name}${i === v.you ? ' (you)' : ''}${p.connected ? '' : ' · away'}`), el('small', '', `${whereText(v, p)} · 💵 ${fmt(p.stack - p.loaned)}${loan}`));
-		if (i !== v.you && canChallenge && p.connected) {
+		const line = el('small', '', `${whereText(v, p)} · 💵 ${fmt(p.stack - p.loaned - p.dirty)}${loan}`);
+		if (p.dirty) line.append(' ', dirtyTag(p.dirty, 'dirty-tag'));
+		if (i === v.wanted) line.append(' ', el('span', 'wanted-tag', 'WANTED'));
+		li.append(avatar(p, p.connected && !p.dead ? 'still' : 'nap', 'list' + i), el('span', 'who', `${p.name}${i === v.you ? ' (you)' : ''}${p.connected ? '' : ' · away'}`), line);
+		if (i !== v.you && canChallenge && p.connected && !p.dead) {
 			const b = el('button', 'small', 'Flip');
 			b.title = `Challenge ${p.name} to a coin flip`;
 			b.addEventListener('click', () => floorHandlers.pick(i));
@@ -611,13 +631,14 @@ function renderPeople(v) {
 	if (!open) return;
 	const form = el('div', 'challenge');
 	const me = v.players[v.you];
+	const clean = me.stack - me.dirty; // dirty chips don't flip: only a pot washes them
 	const stake = el('input', 'num');
-	Object.assign(stake, { type: 'number', min: 1, max: me.stack, step: 10, id: 'flip-stake', inputMode: 'numeric' });
-	stake.value = app.flipStake = Math.min(app.flipStake || 100, me.stack) || 1;
+	Object.assign(stake, { type: 'number', min: 1, max: clean, step: 10, id: 'flip-stake', inputMode: 'numeric' });
+	stake.value = app.flipStake = Math.min(app.flipStake || 100, clean) || 1;
 	stake.setAttribute('aria-label', 'Stake');
 	stake.addEventListener('input', () => (app.flipStake = Math.max(1, Math.floor(Number(stake.value) || 1))));
 	const go = el('button', 'primary small', `Flip ${p.name}`);
-	go.disabled = me.stack < 1;
+	go.disabled = clean < 1;
 	go.addEventListener('click', () => {
 		send({ t: 'challenge', to: app.challengeTo, stake: app.flipStake });
 		app.challengeTo = -1;
@@ -643,11 +664,14 @@ function renderStandings(v) {
 		nameBox.append(el('span', 'nm', p.name + (p.seat === v.you ? ' (you)' : '')));
 		if (p.seat === v.leader) nameBox.append(el('small', 'badge lead', 'chip leader'));
 		const b = v.bank.seats[p.seat];
-		if (b && b.jailMs) nameBox.append(el('small', 'badge bust', 'in jail'));
-		else if (p.stack === 0) nameBox.append(el('small', 'badge bust', 'broke'));
+		if (p.dead) nameBox.append(el('small', 'badge bust', 'dead'));
+		else if (b && b.jailMs) nameBox.append(el('small', 'badge bust', 'in jail'));
+		else if (p.stack === 0 && !p.banked) nameBox.append(el('small', 'badge bust', 'broke'));
 		if (p.owes) nameBox.append(el('small', 'badge debt', `owes ${fmt(p.owes)}`));
-		const chips = el('span', 'chips', `💵 ${fmt(p.stack - p.loaned)}`);
+		const chips = el('span', 'chips', `💵 ${fmt(p.stack - p.loaned - p.dirty)}`);
+		if (p.banked) chips.append(' ', el('small', 'banked', `🏦 ${fmt(p.banked)}`));
 		if (p.loaned) chips.append(' ', el('small', 'loaned', `💸 ${fmt(p.loaned)}`));
+		if (p.dirty) chips.append(' ', dirtyTag(p.dirty, 'dirty-tag'));
 		li.append(nameBox, chips, el('span', 'net ' + (p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''), signed(p.net)));
 		list.append(li);
 	}
@@ -684,6 +708,20 @@ function renderAsks(v) {
 	}
 }
 
+// Your rap sheet: level and XP, once you've done a job.
+function renderRap(v) {
+	const me = v.bank && v.bank.me;
+	const show = !!me && (me.jobs > 0 || me.xp > 0);
+	$('rap-box').hidden = !show;
+	if (!show) return;
+	const key = JSON.stringify([me.xp, me.jobs, me.level, v.heat, v.wanted === v.you]);
+	if ($('rap').dataset.key === key) return;
+	$('rap').dataset.key = key;
+	const kids = [rapSheet(me, v.bank.levels, true)];
+	if (v.wanted === v.you) kids.push(el('p', 'hint', "You're the most wanted player on the floor: your poster is on the wall."));
+	$('rap').replaceChildren(...kids);
+}
+
 // Your loan and debts, with the way to the Bank.
 function renderMoney(v) {
 	const b = v.bank;
@@ -694,10 +732,15 @@ function renderMoney(v) {
 	const lines = [];
 	if (me.loan) lines.push(`${fmt(me.loan.owed)} to ${me.loan.from}${me.loan.kind === 'gamble' ? ' (a gamble)' : ''}`);
 	for (const d of mine.debts) lines.push(`${fmt(d.amount)} to ${d.to} (debt)`);
-	const show = me.broke || lines.length || me.owedTo || (mine.jailMs > 0);
+	const show = me.broke || lines.length || me.owedTo || mine.jailMs > 0 || me.banked > 0 || me.dirty > 0;
 	$('money-box').hidden = !show;
 	if (!show) return;
 	box.replaceChildren();
+	if (me.banked || me.dirty) {
+		const p = el('p', 'hint', me.banked ? `In the bank: 🏦 ${fmt(me.banked)}` : '');
+		if (me.dirty) p.append(me.banked ? ' · ' : '', dirtyTag(me.dirty, 'dirty-tag'), ' to wash at a table');
+		box.append(p);
+	}
 	if (me.broke) box.append(el('p', 'broke-note', me.overLimit ? `You're out of cash and owe more than ${fmt(b.limit)}: nobody lends to you. Crime is still open.` : "You're out of cash."));
 	if (lines.length) {
 		const ul = el('ul', 'debts');
@@ -791,6 +834,7 @@ function renderFinal(v) {
 	if (!v.ended) app.finalSeen = false;
 	$('final').hidden = !v.ended || app.finalSeen;
 	if (!v.ended) return;
+	frontPage(v);
 	const list = $('final-standings');
 	list.replaceChildren();
 	for (const p of v.standings) {
@@ -800,6 +844,7 @@ function renderFinal(v) {
 	}
 	const top = v.standings[0];
 	const recs = records(v);
+	if (v.shot) recs.unshift(`${v.shot.byName} shot ${v.shot.onName}. Banked money still counted, for both of them.`);
 	if (top && top.net > 0) recs.unshift(`${top.name} took the most money: ${signed(top.net)}`);
 	$('final-records').replaceChildren(...recs.map((t) => el('li', '', t)));
 	const actions = $('final-actions');
@@ -814,6 +859,30 @@ function renderFinal(v) {
 		back.addEventListener('click', () => send({ t: 'resume' }));
 		actions.append(back, ' ', look);
 	} else actions.append(el('p', 'hint', 'Thanks for playing. The host can reopen the tables.'), look);
+}
+
+// A shot ended the night: the final standings are the front page of the morning paper.
+function frontPage(v) {
+	const paper = $('final-paper');
+	$('final-panel').classList.toggle('paper', !!v.shot);
+	paper.hidden = !v.shot;
+	$('final-h').textContent = v.shot ? 'Final standings' : 'The night is over';
+	if (!v.shot) return;
+	const { byName, onName } = v.shot;
+	const top = v.standings[0];
+	const mast = el('div', 'masthead');
+	mast.append(el('small', '', 'Late edition · one chip'), el('b', '', 'The Casino Night Gazette'), el('small', '', new Date(v.shot.at).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })));
+	const pic = el('div', 'paper-pic');
+	const shooter = v.players[v.shot.by];
+	const dead = v.players[v.shot.on];
+	if (shooter) pic.append(avatar(shooter, 'still', 'paper-a'));
+	if (dead) {
+		const d = avatar(dead, 'nap', 'paper-b');
+		d.classList.add('down');
+		pic.append(d);
+	}
+	const story = el('p', 'story', `${onName} was shot dead on the casino floor last night by ${byName}, who is now behind bars. Every table stopped at once. ${top ? `${top.name} walked away with the most money` : 'Nobody came out ahead'}, by the count of the bank and the chips in hand; dirty money counted for nothing.`);
+	paper.replaceChildren(mast, el('h3', 'headline', 'SHOOTING AT CASINO NIGHT'), el('p', 'subhead', `${byName} shoots ${onName}; the night ends`), pic, story);
 }
 
 // A coin flip you were in: a coin spins over the screen, then says who won. Each flip shows once.
@@ -852,7 +921,7 @@ function showNews(v) {
 		if (n.kind === 'cheat') {
 			const how = n.card === 'loaded' ? 'with loaded dice' : 'with an ace up the sleeve';
 			const min = Math.round(n.ms / 6000) / 10;
-			toast(n.seat === v.you ? `🚨 Caught cheating ${how}! ${min} minutes in jail.` : `🚨 Caught cheating! ${who} ${how} at ${n.table}, off to jail.`, 6000);
+			toast(n.seat === v.you ? `🚨 Caught cheating ${how}! A ${fmt(n.fine || 0)} fine and ${min} minutes in jail.` : `🚨 Caught cheating! ${who} ${how} at ${n.table}, off to jail.`, 6000);
 			play('siren');
 		} else if (n.kind === 'bounty') {
 			const on = n.on === v.you ? 'you' : nameOf(v, n.on);
@@ -862,8 +931,26 @@ function showNews(v) {
 			toast(`👛 Your wallet feels lighter: ${fmt(n.amount)} gone. Someone picked your pocket.`, 6000);
 			play('lose');
 		} else if (n.kind === 'pickCaught') {
-			toast(`👛 You catch ${who} with a hand in your pocket. Off to jail with them.`, 6000);
+			toast(`👛 You catch ${who} with a hand in your pocket. They pay you ${fmt(n.amount)} and go to jail.`, 6000);
 			play('siren');
+		} else if (n.kind === 'robbed') {
+			if (n.on === v.you) toast(`🔫 ${who} holds you up and takes ${fmt(n.amount)}! Money in the bank is safe.`, 6000);
+			else if (n.seat !== v.you) toast(`🔫 ${who} holds up ${nameOf(v, n.on)}.`, 4000);
+			if (n.seat !== v.you) play('lose');
+		} else if (n.kind === 'robCaught') {
+			if (n.on === v.you) toast(`🚨 ${who} tries to rob you and gets caught: they pay you ${fmt(n.amount)}.`, 6000);
+			else if (n.seat !== v.you) toast(`🚨 ${who} tries to rob ${nameOf(v, n.on)} and gets caught.`, 4000);
+			if (n.seat !== v.you) play('siren');
+		} else if (n.kind === 'potRobbed') {
+			toast(`💰 Pot robbed at ${n.table}! Someone grabs the ${fmt(n.amount)} before anyone can collect.`, 6000);
+			play('siren');
+		} else if (n.kind === 'potCaught') {
+			if (n.seat !== v.you) toast(`🚨 ${who} grabs for the pot at ${n.table} and gets caught: they pay it to the players.`, 6000);
+			if (n.seat !== v.you) play('siren');
+		} else if (n.kind === 'washed') {
+			washPop(n.amount);
+		} else if (n.kind === 'shot') {
+			play('shot');
 		}
 	}
 }
@@ -878,6 +965,13 @@ function sounds(v) {
 	else if (now.rolls > (was.rolls || 0) && now.hand === was.hand) play('dice');
 	else if (now.pot > was.pot && now.hand === was.hand) play('chips');
 	if (was.live && !now.live && now.stack > was.stack) setTimeout(() => play('win'), 300);
+}
+
+// For test/look.js: draw a made-up view as if the host sent it.
+export function preview(v) {
+	$('lobby').hidden = true;
+	$('game').hidden = false;
+	render(v);
 }
 
 function showOverlay(text) {

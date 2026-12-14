@@ -17,6 +17,7 @@ const H = 760;
 const ART = { table: [294, 136], dice: [319, 127] };
 
 const mmss = (ms) => {
+	if (ms > 864e5) return 'never';
 	const s = Math.max(0, Math.ceil(ms / 1000));
 	return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
@@ -116,6 +117,16 @@ function tableEl(t, spot, v) {
 	return out;
 }
 
+// A wanted poster: their face, their name, the bounty on their head.
+function poster(v, i) {
+	const p = v.players[i];
+	const box = el('div', 'wanted-poster');
+	box.title = `${p.name}: the most wanted player on the floor`;
+	box.append(el('b', '', 'WANTED'), avatar(p, 'still', 'wanted' + i), el('span', 'nm', p.name.replace(/^Bot /, '')));
+	box.append(el('small', '', p.bounty ? `🎯 ${fmt(p.bounty)}` : `${p.xp} XP`));
+	return box;
+}
+
 // handlers: { sit(id), bank(), bar(), pick(seat) }
 export function renderFloor(v, handlers) {
 	const box = $('floor');
@@ -139,7 +150,7 @@ export function renderFloor(v, handlers) {
 	Object.assign(bank, { tabIndex: 0 });
 	bank.setAttribute('role', 'button');
 	bank.dataset.place = 'bank';
-	bank.setAttribute('aria-label', 'The Bank window: borrow, gamble or try crime');
+	bank.setAttribute('aria-label', 'The Bank window: the vault, loans and crime');
 	const owl = intern('owl');
 	owl.classList.add('clerk');
 	bank.append(img('img/bank-window.png', 114, 111), owl, el('span', 'plaque', 'The Bank'));
@@ -162,6 +173,8 @@ export function renderFloor(v, handlers) {
 	bar.setAttribute('aria-label', 'The bar');
 	bar.append(img('img/bar.png', 132, 125), el('span', 'plaque', 'The Bar'));
 	kids.push(at(bar, 740, 4, 120));
+	// The most wanted player's poster, between the neon sign and the bar.
+	if (v.wanted >= 0 && v.players[v.wanted]) kids.push(at(poster(v, v.wanted), 668, 16, 125));
 	kids.push(at(img('img/props/palm.png', 72, 72), 890, 64, 130));
 	kids.push(at(cat('sit', 'floor-cat'), 880, 132, 140));
 	kids.push(at(img('img/props/monstera.png', 64, 64), 16, 140, 150));
@@ -183,7 +196,7 @@ export function renderFloor(v, handlers) {
 	const times = el('div', 'jail-times');
 	times.append(el('b', '', 'Jail'));
 	for (const i of jailed) {
-		const line = el('span', '', `${v.players[i].name} out in ${mmss(v.players[i].jailMs)}`);
+		const line = el('span', '', v.players[i].jailMs > 864e5 ? `${v.players[i].name}, for good` : `${v.players[i].name} out in ${mmss(v.players[i].jailMs)}`);
 		line.dataset.until = Date.now() + v.players[i].jailMs;
 		line.dataset.name = v.players[i].name;
 		times.append(line);
@@ -192,7 +205,14 @@ export function renderFloor(v, handlers) {
 	kids.push(at(jail, 30, 500, 500));
 
 	// The walkway: everyone who isn't at a table, watching or in jail. Broke players wave for a loan.
-	const standing = v.players.map((p, i) => (p && !p.at && !p.watching && !p.jailMs ? i : -1)).filter((i) => i >= 0);
+	const standing = v.players.map((p, i) => (p && !p.at && !p.watching && !p.jailMs && !p.dead ? i : -1)).filter((i) => i >= 0);
+	// The dead lie in a chalk outline by the walkway.
+	v.players.forEach((p, i) => {
+		if (!p || !p.dead) return;
+		const body = figure(v, i, 120, 742, 'nap', { label: true, z: 740 });
+		body.classList.add('dead');
+		kids.push(body);
+	});
 	kids.push(at(el('div', 'walkway'), 0, 690, 600));
 	standing.forEach((i, k) => {
 		const p = v.players[i];
@@ -242,5 +262,8 @@ function bind(g, fn) {
 
 // Jail countdowns tick on their own between redraws.
 setInterval(() => {
-	for (const t of document.querySelectorAll('.jail-times [data-until]')) t.textContent = `${t.dataset.name} out in ${mmss(Number(t.dataset.until) - Date.now())}`;
+	for (const t of document.querySelectorAll('.jail-times [data-until]')) {
+		const left = Number(t.dataset.until) - Date.now();
+		t.textContent = left > 864e5 ? `${t.dataset.name}, for good` : `${t.dataset.name} out in ${mmss(left)}`;
+	}
 }, 1000);

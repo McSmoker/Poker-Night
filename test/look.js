@@ -1,5 +1,5 @@
 // A preview of each screen's look, from a room built with the real rules and no network.
-// test/look.html?screen=floor|poker|stud|dice|bank|jail|bar|crime|hustle|loaded
+// test/look.html?screen=floor|poker|stud|dice|bank|jail|bar|crime|hustle|loaded|paper|wash
 import * as R from '../js/room.js';
 import * as B from '../js/bank.js';
 import { $, startCards, endCards } from '../js/ui.js';
@@ -50,7 +50,27 @@ if (screen === 'bar') {
 }
 if (screen === 'crime') {
 	r.seats[0].stack = 0;
-	r.seats[0].crimes = 2;
+	r.seats[0].banked = 800;
+	Object.assign(r.seats[0], { xp: 52, jobs: 14 });
+	for (const i of [1, 2, 3]) R.sit(r, i, 'stud');
+	R.deal(r, 'stud');
+}
+if (screen === 'bar' || screen === 'hustle') Object.assign(r.seats[0], { xp: 95, heat: 2, dirty: 400, stack: 1400 });
+if (screen === 'wash') {
+	// A pot won with dirty chips in it: the screen shows "Washed".
+	r.seats[0].dirty = 300;
+	Object.assign(r.seats[1], { xp: 20 });
+	for (const i of [0, 1, 2]) R.sit(r, i, 'stud');
+	R.deal(r, 'stud');
+	const g = R.table(r, 'stud').g;
+	go(g.hand.toAct, { t: 'game', table: 'stud', move: 'call' });
+}
+if (screen === 'paper') {
+	for (const i of [1, 2, 3]) R.sit(r, i, 'stud');
+	R.deal(r, 'stud');
+	r.seats[2].banked = 1500;
+	Object.assign(r.seats[0], { xp: 90, gun: true, stack: 0, banked: 400 });
+	go(0, { t: 'shoot', on: 3 });
 }
 if (screen === 'poker' || screen === 'stud' || screen === 'floor') {
 	const id = screen === 'poker' ? 'poker' : 'stud';
@@ -89,6 +109,12 @@ if (screen === 'floor') {
 
 const v = R.viewFor(r, screen === 'floor' ? 7 : screen === 'dice' || screen === 'loaded' ? 5 : 0);
 window.view = v;
+if (screen === 'paper') {
+	const { preview } = await import('../js/app.js');
+	preview(v);
+	document.body.dataset.ready = '1';
+	throw 'paper';
+}
 const t = v.table;
 $('floor-view').hidden = !!t || ['bank', 'jail', 'crime'].includes(screen);
 $('game').classList.toggle('on-floor', !t && !['bank', 'jail', 'crime'].includes(screen));
@@ -102,6 +128,7 @@ if (t) {
 renderBank(v, () => {});
 if (screen === 'bank' || screen === 'jail' || screen === 'crime') openBank();
 if (t) renderHustle(v, () => {});
+if (screen === 'wash') (await import('../js/ui-crime.js')).washPop(300);
 if (screen === 'bar') {
 	$('floor-view').hidden = true;
 	renderBar(v, () => {});

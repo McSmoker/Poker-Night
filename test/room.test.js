@@ -483,4 +483,56 @@ test('a bank loan counts against you in the standings', () => {
 	eq(R.net(r, 0), -1500, 'down the 1,000 you started with and the 500 interest');
 });
 
+test('a caught cheat pays twice the card price, and heat rises with every cheat', () => {
+	const r = room(3, 'stud');
+	for (const s of r.seats) if (s) s.cards = { sleeve: 1 };
+	const g = T(r, 'stud').g;
+	// Deal until whoever acts first has a face-down card to swap (the shuffle is random).
+	do {
+		if (P.handLive(g)) foldOut(r, 'stud');
+		R.deal(r, 'stud');
+	} while (!(R.viewFor(r, g.hand.toAct).hustle || {}).sleeve);
+	const i = g.hand.toAct;
+	r.seats[i].banked = 1000;
+	const k = R.viewFor(r, i).hustle.sleeve[0];
+	r.rand = () => 0;
+	R.request(r, i, { t: 'sleeve', table: 'stud', card: k }, 0);
+	eq(B.banked(r.seats[i]), 600, 'a 400 fine from the bank');
+	eq(R.viewFor(r, i).heat, 1);
+	ok(R.viewFor(r, 0).news.some((n) => n.kind === 'cheat' && n.fine === 400));
+});
+
+test('the gun: a Don buys it with dirty money, and one shot ends the night', () => {
+	const r = room(4);
+	R.sit(r, 1, 'stud');
+	R.sit(r, 2, 'stud');
+	R.deal(r, 'stud');
+	const s = r.seats[0];
+	s.stack = s.dirty = 1500;
+	s.banked = 700;
+	throws(() => R.request(r, 0, { t: 'gun' }, 0), 'only a Don');
+	s.xp = 90;
+	R.request(r, 0, { t: 'gun' }, 0);
+	eq([s.gun, s.stack, s.dirty], [true, 500, 500]);
+	r.seats[3].stack = 600;
+	r.seats[3].banked = 100;
+	throws(() => R.request(r, 3, { t: 'shoot', on: 0 }, 0), 'no gun');
+	const before = r.seats[1].stack + r.seats[2].stack + R.inPlay(r, 1) + R.inPlay(r, 2);
+	R.request(r, 0, { t: 'shoot', on: 3 }, 0);
+	ok(r.ended, 'the night is over');
+	eq(r.seats[1].stack + r.seats[2].stack, before, 'every bet went back');
+	eq(R.tableOf(r, 1), null);
+	eq([r.seats[3].stack, B.banked(r.seats[3]), r.seats[3].dead], [0, 700, true], "the dead's cash is banked for them");
+	ok(B.jailed(r.seats[0], 1e8), 'the shooter is in jail for good');
+	eq(B.nextRelease(r, 0), 0, 'nobody waits for that sentence');
+	const v = R.viewFor(r, 1);
+	eq([v.shot.byName, v.shot.onName], ['P0', 'P3']);
+	eq(v.standings.find((p) => p.seat === 0).net, 700 - 1000, 'the shooter ranks by the bank; dirty chips count for nothing');
+	eq(v.standings.find((p) => p.seat === 3).net, -300, 'the dead still count their bank');
+	throws(() => R.sit(r, 3, 'dice'), 'the dead stay dead');
+	R.resumeNight(r);
+	eq(R.viewFor(r, 1).shot, null);
+	throws(() => R.sit(r, 3, 'dice'));
+});
+
 await report();

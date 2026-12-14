@@ -59,7 +59,7 @@ test("Hold'em: bots only make legal moves", () => play(bots(4, 'poker'), 30));
 test('Stud: bots only make legal moves', () => play(bots(5, 'stud'), 20));
 test('Street Dice: bots only make legal moves', () => play(bots(3, 'dice'), 30));
 
-test('a broke bot asks the table, then borrows or tries crime', () => {
+test('a broke bot asks the table, then borrows', () => {
 	const r = bots(2);
 	r.seats[0].stack = 0;
 	r.seats[1].stack = 2000;
@@ -68,7 +68,7 @@ test('a broke bot asks the table, then borrows or tries crime', () => {
 	R.request(r, 0, { t: 'ask', amount: 300 }, 0);
 	eq(decide(R.viewFor(r, 0, 1000), { mem, now: 1000 }), null, 'waits for offers');
 	const later = decide(R.viewFor(r, 0, 30000), { mem, now: 30000 });
-	ok(['bank', 'gamble', 'crime'].includes(later.t), later.t);
+	ok(['bank', 'gamble'].includes(later.t), later.t);
 });
 
 test('a bot takes a friend offer that beats the bank', () => {
@@ -118,7 +118,7 @@ test('a broke bot waits for every person in the room to answer its ask', () => {
 	eq(decide(R.viewFor(r, 0, 600000), { mem, now: 600000 }), null, 'still waiting after ten minutes');
 	R.request(r, 2, { t: 'decline', to: 0 }, 0);
 	const next = decide(R.viewFor(r, 0, 600000), { mem, now: 600000 });
-	ok(['bank', 'gamble', 'crime'].includes(next.t), next.t);
+	ok(['bank', 'gamble'].includes(next.t), next.t);
 });
 
 test("a broke bot takes a person's offer, even a dear one", () => {
@@ -130,11 +130,23 @@ test("a broke bot takes a person's offer, even a dear one", () => {
 	eq(decide(R.viewFor(r, 0), { mem: { askedAt: 0 } }).t, 'accept');
 });
 
-test('a bot that owes too much goes straight to crime', () => {
-	const r = bots(1);
+test('bots do no crime: one that owes too much goes home', () => {
+	const r = bots(2);
 	r.seats[0].stack = 0;
 	r.seats[0].debts = [{ to: 'bank', amount: 5000 }];
-	eq(decide(R.viewFor(r, 0), { mem: {} }), { t: 'crime' });
+	eq(decide(R.viewFor(r, 0), { mem: {} }), { t: 'home' });
+	R.request(r, 0, { t: 'home' });
+	eq(r.seats[0], null, 'its seat is free');
+	const h = R.addPlayer(r, 'p', 'Human');
+	r.seats[h].stack = 0;
+	eq(R.request(r, h, { t: 'home' }), false, 'only bots go home that way');
+	ok(r.seats[h]);
+	// Over many tries, a broke bot never picks crime.
+	r.seats[1].stack = 0;
+	for (let k = 0; k < 50; k++) {
+		const m = decide(R.viewFor(r, 1, 1e6), { mem: { askedAt: 0 }, now: 1e6, rnd: Math.random });
+		ok(!m || !['crime', 'shoot', 'gun'].includes(m.t), m && m.t);
+	}
 });
 
 test('bots follow a person: they leave a table without people for one with room', () => {

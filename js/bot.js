@@ -6,6 +6,8 @@
 // Bots never take a choice away from a person: at dice they bet or pass only after every person
 // who still may has done so. They follow people: they prefer a table where a person sits, filling
 // it up to FILL players. A broke bot asks the room and waits until every person has answered.
+// Bots do no crime (they can still be its victims), never bank, and never buy a gun. A broke bot
+// that nobody will lend to any more goes home.
 import { bestHand, compareScore } from './poker.js';
 
 // Each bot is played by the intern it's named after (see art/herdr-bases/interns).
@@ -116,17 +118,6 @@ function dice(v, rnd, mem, now) {
 	return null;
 }
 
-// A job, with whatever the bot has unlocked: half the time it picks the richest pocket it can
-// reach, otherwise it brings a lookout if it has one.
-function crime(v, rnd) {
-	const me = v.bank.me;
-	if (me.pick && me.pickable.length && rnd() < 0.5) {
-		const to = me.pickable.reduce((a, b) => (v.players[b].stack > v.players[a].stack ? b : a));
-		return { t: 'pick', to };
-	}
-	return me.lookout ? { t: 'crime', lookout: true } : { t: 'crime' };
-}
-
 // What to do at 0, with a loan, or when a friend asks for money. `mem` is the bot's own notes.
 function money(v, rnd, mem, now) {
 	const b = v.bank;
@@ -134,8 +125,8 @@ function money(v, rnd, mem, now) {
 	const me = b.me;
 	if (me.broke && v.at) return null; // the broke menu is at the Bank window: leave the table first
 	if (me.broke) {
-		// Owing too much: nobody lends, so it's crime.
-		if (me.overLimit) return crime(v, rnd);
+		// Owing too much: nobody lends, so it goes home.
+		if (me.overLimit) return { t: 'home' };
 		const offers = b.offers.filter((o) => o.to === v.you).sort((x, y) => x.owed / x.amount - y.owed / y.amount);
 		if (offers.length && offers[0].owed / offers[0].amount < 1 + b.rate) return { t: 'accept', id: offers[0].id };
 		if (!me.asking && mem.askedAt == null) {
@@ -156,8 +147,8 @@ function money(v, rnd, mem, now) {
 		mem.askedAt = null;
 		const x = rnd();
 		const amount = Math.min(b.bankMax, 300 + 100 * Math.floor(rnd() * 5));
-		if (x < 0.4 || amount < 1) return crime(v, rnd);
-		if (x < 0.6) return { t: 'gamble', amount, tier: Math.floor(rnd() * 3) };
+		if (amount < 1) return null;
+		if (x < 0.35) return { t: 'gamble', amount, tier: Math.floor(rnd() * 3) };
 		return { t: 'bank', amount };
 	}
 	mem.askedAt = null;
@@ -177,7 +168,8 @@ function getUp(v, rnd, mem, now) {
 	const t = v.table;
 	if (!v.at || !t || t.leaving) return null;
 	const me = v.players[v.you];
-	if (v.bank && v.bank.me && v.bank.me.broke) return { t: 'leave' };
+	// Out of chips (broke, or with money left only in the bank): get up.
+	if (me.stack === 0 && v.bank && v.bank.me && !v.bank.me.busy) return { t: 'leave' };
 	if (mem.placed) return null;
 	// A person sits at another table with room in their game: go and join them.
 	const hasPerson = (x) => x.seated.some((i) => v.players[i] && !v.players[i].bot);
