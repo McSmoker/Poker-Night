@@ -205,6 +205,26 @@ test('a friend gets repaid, or garnishes the debt', () => {
 	eq(r.seats[1].stack, 650);
 });
 
+test('paid in full: only the lender hears of it', () => {
+	const r = room([0, 1000, 3000]);
+	B.askTable(r, 0, 500);
+	B.acceptOffer(r, 0, B.makeOffer(r, 1, 0, { amount: 500, rate: 0.2 }));
+	const paid = (i) => R.viewFor(r, i).news.filter((n) => n.kind === 'paid');
+	hand(r, { 0: 700, 2: -700 });
+	B.payEarly(r, 0);
+	eq(paid(1).map((n) => [n.seat, n.what]), [[0, 'loan']]);
+	eq(paid(0).length + paid(2).length, 0, 'nobody else sees it');
+	// A debt garnished down to 0.
+	const r2 = room([0, 1000, 30000]);
+	B.askTable(r2, 0, 500);
+	B.acceptOffer(r2, 0, B.makeOffer(r2, 1, 0, { amount: 500, rate: 0 }));
+	hand(r2, { 0: -500, 2: 500 });
+	eq(r2.seats[0].debts, [{ to: 'P1', amount: 500 }]);
+	hand(r2, { 0: 10000, 2: -10000 });
+	eq(r2.seats[0].debts, []);
+	eq(R.viewFor(r2, 1).news.filter((n) => n.kind === 'paid').map((n) => n.what), ['debt']);
+});
+
 test("a friend's gamble pays the friend", () => {
 	const r = room([0, 1000, 3000]);
 	B.askTable(r, 0, 400);
@@ -288,6 +308,24 @@ test('pickpocket: 10% of their cash, or pay them twice that', () => {
 	ok(R.viewFor(r, 1).news.some((n) => n.kind === 'pickCaught' && n.seat === 2));
 });
 
+test('pickpocket reaches players in a hand: their chips behind, never the pot or the last chip', () => {
+	const r = room([0, 1000, 1000], [0, 0]);
+	R.sit(r, 1, 'stud');
+	R.sit(r, 2, 'stud');
+	R.deal(r, 'stud');
+	const g = R.table(r, 'stud').g;
+	ok(P.handLive(g));
+	eq(B.pickable(r, 0, 0), [1, 2], 'seated players in a hand are within reach');
+	const before = r.seats[1].stack;
+	const inPot = R.putIn(r, 1); // the ante, and the bring-in if seat 1 posted it
+	const got = B.crime(r, 0, 'pick', 1, 0);
+	eq([got.ok, got.amount], [true, Math.floor(before / 10)]);
+	eq(R.putIn(r, 1), inPot, 'the pot stays as it was');
+	r.seats[2].stack = 1; // one chip behind: nothing to take
+	r.seats[0].lastMark = null; // (seat 1 was just picked: off limits for one go)
+	eq(B.pickable(r, 0, 0), [1]);
+});
+
 test('rob: half their cash in hand, never the bank', () => {
 	const r = room([0, 1000], [0]);
 	r.seats[1].banked = 5000;
@@ -297,6 +335,31 @@ test('rob: half their cash in hand, never the bank', () => {
 	eq(got.amount, 500);
 	eq([r.seats[1].stack, B.banked(r.seats[1]), B.dirty(r.seats[0])], [500, 5000, 500]);
 	ok(R.viewFor(r, 1).news.some((n) => n.kind === 'robbed' && n.seat === 0));
+});
+
+test('levels make old crimes easier: +5% a level, pickpocket +10% up to 75%', () => {
+	const C = B.CRIMES;
+	eq([0, 1, 2, 3].map((l) => Math.round(B.oddsAt(C.pick, l) * 100)), [50, 60, 70, 75]);
+	eq([0, 1, 2, 3].map((l) => Math.round(B.oddsAt(C.shoplift, l) * 100)), [75, 80, 85, 90]);
+	eq([2, 3].map((l) => Math.round(B.oddsAt(C.rob, l) * 100)), [25, 30]);
+	const r = room([0, 1000], [0]);
+	r.seats[0].xp = 90;
+	const m = B.bankView(r, 0, 0).crimeMenu;
+	eq([m.pick.odds, Math.round(m.pick.bonus * 100), Math.round(m.rob.bonus * 100)], [0.75, 25, 5]);
+	r.seats[0].xp = 15;
+	r.rand = () => 690; // 69%: a Crook (50%) fails, a Goon pickpocket (60%) fails, 70% would not
+	ok(!B.crime(r, 0, 'pick', 1, 0).ok);
+});
+
+test('never the same mark twice in a row', () => {
+	const r = room([0, 1000, 1000], [0, 0, 0]);
+	r.seats[0].xp = 45;
+	B.crime(r, 0, 'pick', 1, 0);
+	eq(B.pickable(r, 0, 0), [2], 'the last mark is off the list');
+	eq(B.bankView(r, 0, 0).me.lastMark, 1);
+	throws(() => B.crime(r, 0, 'rob', 1, 0), 'not them again, robbing either');
+	B.crime(r, 0, 'rob', 2, 0);
+	eq(B.pickable(r, 0, 0), [1], 'someone else in between: fair game again');
 });
 
 // A dice round between seats 0 (shooter) and 1, both betting `n`; the shooter rolls craps.
@@ -322,6 +385,32 @@ test('dirty chips are bet first, and a won pot is all clean', () => {
 	eq([r.seats[1].stack, r.seats[1].dirty], [450, 0], 'the win washed the dirty bet');
 	ok(R.viewFor(r, 1).news.some((n) => n.kind === 'washed' && n.amount === 100));
 	eq(R.net(r, 1), -550, 'all of it counts now');
+});
+
+test('an all-in nobody calls washes only the part that was matched', () => {
+	const r = room([500, 500]);
+	r.seats[0].dirty = 500;
+	R.sit(r, 0, 'stud');
+	R.sit(r, 1, 'stud');
+	R.deal(r, 'stud');
+	const g = R.table(r, 'stud').g;
+	let allIn = false;
+	let guard = 0;
+	while (g.hand.phase !== 'done' && guard++ < 50) {
+		const i = g.hand.toAct;
+		const L = R.viewFor(r, i).legal;
+		if (i === 0 && L.raise) {
+			R.request(r, 0, { t: 'game', table: 'stud', move: 'raise', amount: L.raise.max });
+			allIn = true;
+		} else if (i === 0) R.request(r, 0, { t: 'game', table: 'stud', move: L.check ? 'check' : 'call' });
+		else R.request(r, 1, { t: 'game', table: 'stud', move: allIn ? 'fold' : L.check ? 'check' : 'call' });
+	}
+	ok(allIn && R.putIn(r, 0) === 500, 'seat 0 went all in');
+	const won = R.calledIn(r, 0);
+	ok(won > 0 && won < 500, 'seat 1 matched a part of it');
+	R.tidy(r);
+	eq(r.seats[0].stack, 500 + won);
+	eq(r.seats[0].dirty, 500 - won, 'only what seat 1 matched came out clean');
 });
 
 test('dirty money only bets: no flips, cards, bounties, lending or deposits', () => {

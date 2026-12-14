@@ -1,10 +1,12 @@
 // A preview of each screen's look, from a room built with the real rules and no network.
-// test/look.html?screen=floor|poker|stud|dice|bank|jail|bar|crime|hustle|loaded|paper|wash
+// test/look.html?screen=floor|panel|poker|stud|draw|bj|dice|bank|jail|bar|crime|hustle|loaded|paper|wash
 import * as R from '../js/room.js';
 import * as B from '../js/bank.js';
 import { $, startCards, endCards } from '../js/ui.js';
 
-const screen = new URLSearchParams(location.search).get('screen') || 'floor';
+// panel: the floor screen drawn by the app itself, side panel and all.
+const asked = new URLSearchParams(location.search).get('screen') || 'floor';
+const screen = asked === 'panel' ? 'floor' : asked;
 const html = await (await fetch('index.html')).text();
 const doc = new DOMParser().parseFromString(html, 'text/html');
 document.body.append(...doc.body.children);
@@ -24,7 +26,7 @@ const { renderBar, openBar, renderHustle } = await import('../js/ui-bar.js');
 const r = R.newRoom(screen === 'poker' ? { tables: ['poker', 'stud', 'dice'] } : {}); // Hold'em is off the floor
 const people = [['Sam', 'berry'], ['Alex', 'kuma'], ['Jo', 'plum'], ['Rin', 'jazz'], ['Max', 'pops'], ['Lee', 'mochi'], ['Kit', 'ribbit'], ['Ash', 'biscuit']];
 people.forEach(([n, l], i) => R.addPlayer(r, 'id' + i, n, l));
-for (const n of ['Bot Fox', 'Bot Panda', 'Bot Otter']) R.addPlayer(r, 'bot:' + n, n);
+for (const n of ['Bot Fox', 'Bot Panda', 'Bot Otter', 'Bot Koala', 'Bot Tiger', 'Bot Frog', 'Bot Owl']) R.addPlayer(r, 'bot:' + n, n);
 const go = (i, msg) => R.request(r, i, msg, 0);
 const ctx = { isHost: true, act() {}, removeSeat() {} };
 
@@ -93,6 +95,21 @@ if (screen === 'dice' || screen === 'floor') {
 	for (const j of g.r.faders) if (j !== sh && g.r.phase === 'fade') go(j, { t: 'game', table: 'dice', move: 'fade', amount: 50 });
 	if (g.r.phase === 'roll') go(sh, { t: 'game', table: 'dice', move: 'roll' });
 }
+if (screen === 'draw' || screen === 'floor') {
+	// Seat 0 is at the draw: the first round is called around until it's their turn to swap.
+	for (const i of screen === 'draw' ? [0, 8, 9] : [11, 12]) R.sit(r, i, 'draw');
+	R.deal(r, 'draw');
+	const g = R.table(r, 'draw').g;
+	for (let n = 0; n < 20 && g.hand.phase !== 'done' && !(g.hand.phase === 'the draw' && g.hand.toAct === (screen === 'draw' ? 0 : -9)); n++) {
+		const i = g.hand.toAct;
+		if (g.hand.phase === 'the draw') go(i, { t: 'game', table: 'draw', move: 'draw', cards: [0, 1] });
+		else go(i, { t: 'game', table: 'draw', move: R.viewFor(r, i).legal.check ? 'check' : 'call' });
+	}
+}
+if (screen === 'bj' || screen === 'floor') {
+	for (const i of screen === 'bj' ? [0, 3] : [13, 14]) R.sit(r, i, 'bj');
+	R.deal(r, 'bj');
+}
 if (screen === 'floor') {
 	R.watch(r, 7, 'stud');
 	r.seats[5].connected = false;
@@ -107,11 +124,24 @@ if (screen === 'floor') {
 	R.tidy(r);
 }
 
+if (asked === 'panel') {
+	// Someone broke asks the room for money: the note in the bottom-left corner.
+	r.seats[7].stack = 500;
+	r.bank.requests[13] = { amount: 300, no: [] }; // everyone else is mid-hand, so set it directly
+}
 const v = R.viewFor(r, screen === 'floor' ? 7 : screen === 'dice' || screen === 'loaded' ? 5 : 0);
 window.view = v;
-if (screen === 'paper') {
+if (screen === 'paper' || asked === 'panel') {
+	if (asked === 'panel') {
+		Object.assign(r.seats[7], { xp: 3, jobs: 4, banked: 850, dirty: 120, stack: 120 });
+	}
 	const { preview } = await import('../js/app.js');
 	preview(v);
+	if (asked === 'panel') {
+		// News comes after the first view: someone pays off what they owed you.
+		B.noteNews(r, { kind: 'paid', seat: 2, what: 'debt', only: [7] });
+		preview(R.viewFor(r, 7));
+	}
 	document.body.dataset.ready = '1';
 	throw 'paper';
 }

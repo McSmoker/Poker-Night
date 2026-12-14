@@ -1,9 +1,10 @@
 // Back to the Table, the vault and crime: what a player can do with money outside the games.
 // No DOM, no network.
 //
-// - Bank loan: borrow up to half the cash in circulation, owe it back with interest.
+// - The bank doesn't lend to players (it did until 12-14; bankLoan and bankGamble stay for the
+//   tests of how a loan runs, but no request reaches them).
 // - Friend loan: ask the table; anyone can offer an amount and a rate (or a gamble).
-// - Bank gamble: get your cash up to a part of the loan before you've lost that part, and that's
+// - A gamble: get your cash up to a part of the loan before you've lost that part, and that's
 //   all you pay back. Miss it and you owe one and a half times the loan.
 // - Nobody lends to a player who owes more than LIMIT× the start stack.
 // - A broke player's ask stays up until every other person in the room has offered or said No.
@@ -26,7 +27,7 @@
 //
 // Wins and losses are counted per hand (or dice round): `markRound` notes every stack when a
 // hand starts and `settleRound` compares when it's over. Getting your own bet back is not a win.
-import { inPlay, putIn, busy as seatBusy, inLiveHand, table, tableOf } from './room.js';
+import { inPlay, putIn, calledIn, busy as seatBusy, inLiveHand, table, tableOf } from './room.js';
 import { randInt } from './poker.js';
 import * as Bar from './bar.js';
 
@@ -58,14 +59,19 @@ export const LEVELS = [
 // share: the part of the victim's cash in hand you go for (min: at least this, × the stakes).
 // fineX: the fine is this many times what you went for, paid to the victim.
 // robpot's fine is the pot, paid to everyone who had chips in it.
+// odds are at the crime's own level: every level you climb past it adds climb (CLIMB unless the
+// crime says), up to max if it has one. A pickpocket goes 50% → 60% → 70% → 75% as a Don.
 export const CRIMES = {
 	shoplift: { title: 'Shoplift', level: 0, odds: 0.75, take: [20, 60], fine: 150, jail: [30, 60], xp: 1 },
-	pick: { title: 'Pickpocket', level: 0, odds: 0.5, share: 0.1, min: 50, fineX: 2, jail: [60, 120], xp: 2, target: 'player' },
+	pick: { title: 'Pickpocket', level: 0, odds: 0.5, climb: 0.1, max: 0.75, share: 0.1, min: 50, fineX: 2, jail: [60, 120], xp: 2, target: 'player' },
 	barburg: { title: 'Bar burglary', level: 1, odds: 0.3, take: [100, 200], card: true, fine: 500, jail: [120, 240], xp: 5 },
 	bankburg: { title: 'Bank burglary', level: 1, odds: 0.3, take: [150, 300], fine: 800, jail: [120, 240], xp: 6 },
 	robpot: { title: 'Rob the pot', level: 2, odds: 0.3, jail: [180, 300], xp: 10, target: 'table' },
 	rob: { title: 'Rob', level: 2, odds: 0.25, share: 0.5, min: 0, fineX: 1, jail: [240, 300], xp: 10, target: 'player' },
 };
+export const CLIMB = 0.05;
+// The odds of crime C for someone at `level`.
+export const oddsAt = (C, level) => Math.min(C.max ?? 1, C.odds + (C.climb ?? CLIMB) * Math.max(0, level - C.level));
 // The gun: sold under the bar's counter to a Don, for dirty money only. One shot ends the night.
 export const GUN = { level: 3, price: 1000 };
 export const FOREVER_MS = 1e9; // the shooter's sentence: the rest of the night and then some
@@ -283,6 +289,12 @@ function payTo(room, i, to, n) {
 	if (j >= 0) move(room, j, n);
 }
 
+// A loan or debt paid in full: news for the lender only (a person, not the bank or the court).
+function notePaidOff(room, i, to, what) {
+	const j = seatByName(room, to);
+	if (j >= 0) noteNews(room, { kind: 'paid', seat: i, what, only: [j] });
+}
+
 export function payEarly(room, i) {
 	const s = room.seats[i];
 	if (!s || !s.loan) throw new Error('You have no loan.');
@@ -295,6 +307,7 @@ export function payEarly(room, i) {
 	if (L.owed === 0) {
 		s.loan = null; // what's left of the loaned chips is yours now
 		say(room, `${s.name} pays off ${lenderName(L.from)}.`);
+		notePaidOff(room, i, L.from, 'loan');
 	} else say(room, `${s.name} pays ${n} toward the loan from ${lenderName(L.from)}; ${L.owed} still owed.`);
 }
 
@@ -369,9 +382,14 @@ function needCrime(room, i, now) {
 	return room.seats[i];
 }
 
-// Who seat i could pick or rob: anyone else with something in hand, not in a hand, not in jail.
+// What a thief can take from seat j: what's in hand, but never someone's last chip while they're
+// in a hand (the chips in the pot are out of reach anyway).
+const reach = (room, j) => Math.max(0, inHand(room.seats[j]) - (busy(room, j) ? 1 : 0));
+// Who seat i could pick or rob: anyone else with something within reach, at a table or not,
+// but not in jail, and not the one you went after last time (never the same mark twice in a row).
 export function pickable(room, i, now = Date.now()) {
-	return room.seats.map((o, j) => (o && j !== i && !o.dead && !jailed(o, now) && !busy(room, j) && inHand(o) > 0 ? j : -1)).filter((j) => j >= 0);
+	const last = room.seats[i] && room.seats[i].lastMark;
+	return room.seats.map((o, j) => (o && j !== i && j !== last && !o.dead && !jailed(o, now) && reach(room, j) > 0 ? j : -1)).filter((j) => j >= 0);
 }
 // Tables with a hand going, whose pot seat i could snatch at the showdown.
 export function robbable(room, i) {
@@ -425,7 +443,15 @@ function earn(room, i, xp) {
 	return now > was ? LEVELS[now][0] : null;
 }
 
-const minutes = (ms) => Math.round(ms / 6000) / 10;
+// A jail sentence in words: "45 seconds", "2 minutes", "1 minute and 30 seconds".
+export function duration(ms) {
+	const t = Math.round(ms / 1000);
+	const m = Math.floor(t / 60);
+	const s = t % 60;
+	const unit = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+	if (!m) return unit(s, 'second');
+	return s ? `${unit(m, 'minute')} and ${unit(s, 'second')}` : unit(m, 'minute');
+}
 
 // Commit a crime. `target` is a seat for pick and rob, a table id for robpot.
 export function crime(room, i, kind, target, now = Date.now()) {
@@ -439,13 +465,15 @@ export function crime(room, i, kind, target, now = Date.now()) {
 	let want = 0;
 	if (C.target === 'player') {
 		victim = Number(target);
+		if (victim === s.lastMark && room.seats[victim]) throw new Error(`You just went after ${room.seats[victim].name}: pick someone else this time.`);
 		if (!pickable(room, i, now).includes(victim)) throw new Error("You can't get near them right now.");
 		const o = room.seats[victim];
-		want = Math.min(inHand(o), Math.max(scaled(room, C.min), Math.floor(inHand(o) * C.share)));
+		want = Math.min(reach(room, victim), Math.max(scaled(room, C.min), Math.floor(inHand(o) * C.share)));
 	}
 	s.jobs = (s.jobs || 0) + 1;
+	if (victim >= 0) s.lastMark = victim;
 	const o = room.seats[victim];
-	if (room.rand(1000) < C.odds * 1000) {
+	if (room.rand(1000) < oddsAt(C, levelOf(xpOf(s))) * 1000) {
 		let amount = want;
 		let card = null;
 		if (victim >= 0) steal(room, victim, want);
@@ -470,9 +498,9 @@ export function crime(room, i, kind, target, now = Date.now()) {
 	const paid = fine(room, i, amount, victim >= 0 ? o.name : 'law');
 	const ms = jail(room, i, C, now);
 	if (victim >= 0) {
-		say(room, `${o.name} catches ${s.name} ${kind === 'pick' ? 'with a hand in their pocket' : 'trying to rob them'}. ${s.name} pays them ${amount} and goes to jail for ${minutes(ms)} minutes.`);
+		say(room, `${o.name} catches ${s.name} ${kind === 'pick' ? 'with a hand in their pocket' : 'trying to rob them'}. ${s.name} pays them ${amount} and goes to jail for ${duration(ms)}.`);
 		noteNews(room, { kind: kind === 'pick' ? 'pickCaught' : 'robCaught', seat: i, on: victim, amount, only: kind === 'pick' ? [victim] : undefined });
-	} else say(room, `${s.name} is caught trying a ${C.title.toLowerCase()}: a ${amount} fine and ${minutes(ms)} minutes in jail.`);
+	} else say(room, `${s.name} is caught trying a ${C.title.toLowerCase()}: a ${amount} fine and ${duration(ms)} in jail.`);
 	return noteCrime(room, i, { kind, ok: false, ms, fine: amount, debt: paid.debt, victim: o ? o.name : undefined });
 }
 
@@ -483,7 +511,7 @@ function robPot(room, i, id, C, now) {
 	if (!t || !robbable(room, i).includes(id)) throw new Error('There is no hand going there to rob.');
 	const s = room.seats[i];
 	s.jobs = (s.jobs || 0) + 1;
-	const job = { seat: i, table: id, hand: t.dealt, ok: room.rand(1000) < C.odds * 1000, at: now };
+	const job = { seat: i, table: id, hand: t.dealt, ok: room.rand(1000) < oddsAt(C, levelOf(xpOf(s))) * 1000, at: now };
 	room.bank.potJobs.push(job);
 	say(room, `${s.name} hangs around ${t.title}.`);
 	return { kind: 'robpot', pending: true, table: t.title };
@@ -518,7 +546,7 @@ function snatch(room, job, hand, now) {
 	let debt = 0;
 	for (const [k, n] of put) debt += fine(room, job.seat, n, room.seats[k].name).debt;
 	const ms = jail(room, job.seat, C, now);
-	say(room, `${s.name} grabs for the pot at ${t.title} and gets caught: a ${pot} fine to the players and ${minutes(ms)} minutes in jail.`);
+	say(room, `${s.name} grabs for the pot at ${t.title} and gets caught: a ${pot} fine to the players and ${duration(ms)} in jail.`);
 	noteNews(room, { kind: 'potCaught', seat: job.seat, table: t.title, amount: pot });
 	return noteCrime(room, job.seat, { kind: 'robpot', ok: false, ms, fine: pot, debt, table: t.title });
 }
@@ -602,13 +630,15 @@ export function markRound(room, seats) {
 
 // Once a seat's hand is over: losses use up loaned chips, wins pay debts, loans come due.
 // Seats whose table still has a hand going wait for it.
-// Dirty chips: a loss spends them first; a win washes what you put in (a won pot is all clean).
+// Dirty chips: a loss spends them first; a win washes what you put in that someone matched.
 export function settleRound(room, now = Date.now()) {
 	const done = room.seats.map((s, i) => !!s && s.mark != null && !inLiveHand(room, i));
 	if (!done.some(Boolean)) return null;
 	resolvePotJobs(room, done, now);
 	const deltas = room.seats.map((s, i) => (done[i] ? s.stack - s.mark : 0));
 	const put = room.seats.map((s, i) => (done[i] && s.round ? putIn(room, i) : 0));
+	// Only what someone matched washes: an all-in nobody called comes back as dirty as it went.
+	const matched = room.seats.map((s, i) => (done[i] && s.round ? calledIn(room, i) : 0));
 	room.seats.forEach((s, i) => {
 		if (!done[i]) return;
 		if (s.round && put[i] > 0) Bar.cool(s); // a hand you played
@@ -625,8 +655,8 @@ export function settleRound(room, now = Date.now()) {
 				const burn = Math.min(s.dirty, lost, put[i]);
 				s.dirty -= burn;
 				lost -= burn;
-			} else if (d > 0 && put[i]) {
-				const washed = Math.min(s.dirty, put[i]);
+			} else if (d > 0 && matched[i]) {
+				const washed = Math.min(s.dirty, matched[i]);
 				s.dirty -= washed;
 				const t = tableOf(room, i);
 				noteNews(room, { kind: 'washed', seat: i, amount: washed, table: t ? t.id : null, only: [i] });
@@ -645,6 +675,7 @@ export function settleRound(room, now = Date.now()) {
 				payTo(room, i, L.from, L.owed);
 				s.loan = null;
 				say(room, `${s.name} wins the gamble and pays ${lenderName(L.from)} only ${L.owed}. The rest is theirs.`);
+				notePaidOff(room, i, L.from, 'gamble');
 				return;
 			}
 			if (L.spent >= L.window) {
@@ -661,7 +692,10 @@ export function settleRound(room, now = Date.now()) {
 			if (rest > 0) {
 				debtsOf(s).push({ to: L.from, amount: rest });
 				say(room, `${s.name}'s loan from ${lenderName(L.from)} is due. They pay ${paid} and ${rest} becomes a debt.`);
-			} else say(room, `${s.name}'s loan from ${lenderName(L.from)} is due and paid: ${paid}.`);
+			} else {
+				say(room, `${s.name}'s loan from ${lenderName(L.from)} is due and paid: ${paid}.`);
+				notePaidOff(room, i, L.from, 'loan');
+			}
 		}
 	});
 	return { done, deltas };
@@ -681,19 +715,21 @@ function garnish(room, i, won) {
 		d.amount -= cut;
 		budget -= cut;
 		say(room, `${cut} of ${s.name}'s win goes to ${lenderName(d.to)}${d.amount ? ` (${d.amount} left)` : ', debt paid off'}.`);
+		if (!d.amount) notePaidOff(room, i, d.to, 'debt');
 	}
 	s.debts = debts.filter((d) => d.amount > 0);
 }
 
 // ---------- the view ----------
 
-// The crime menu as seat i sees it: every crime with its numbers at today's stakes.
-function crimeMenu(room) {
+// The crime menu as seat i sees it: every crime with its numbers at today's stakes and its odds
+// at i's level (bonus: what the levels above the crime's own add).
+function crimeMenu(room, level) {
 	const k = Bar.scale(room);
 	return Object.fromEntries(
 		Object.entries(room.bank.settings.crimes).map(([kind, C]) => [
 			kind,
-			{ title: C.title, level: C.level, odds: C.odds, take: C.take && C.take.map((n) => n * k), fine: C.fine && C.fine * k, share: C.share, min: C.min && C.min * k, fineX: C.fineX, jail: C.jail, xp: C.xp, target: C.target || null },
+			{ title: C.title, level: C.level, odds: oddsAt(C, level), bonus: oddsAt(C, level) - oddsAt(C, C.level), take: C.take && C.take.map((n) => n * k), fine: C.fine && C.fine * k, share: C.share, min: C.min && C.min * k, fineX: C.fineX, jail: C.jail, xp: C.xp, target: C.target || null },
 		]),
 	);
 }
@@ -737,16 +773,16 @@ export function bankView(room, viewer, now = Date.now()) {
 			crimeBlock: crimeBlock(room, viewer, now),
 			waiting: job ? table(room, job.table).title : null,
 			pickable: pickable(room, viewer, now),
+			lastMark: me.lastMark ?? null,
+			pockets: Object.fromEntries(pickable(room, viewer, now).map((j) => [j, inHand(room.seats[j])])), // what each mark has in hand
 			robbable: robbable(room, viewer),
 			gun: !!me.gun,
 			dead: !!me.dead,
 		},
 		levels: LEVELS,
-		crimeMenu: crimeMenu(room),
+		crimeMenu: crimeMenu(room, level),
 		gun: { level: GUN.level, price: gunPrice(room) },
 		limit: st.limit * room.startStack,
-		bankMax: bankMax(room),
-		rate: st.bankRate,
 		garnish: st.garnish,
 		garnishCap: st.garnishCap,
 		penalty: st.penalty,

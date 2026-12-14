@@ -175,6 +175,7 @@ export function setConnected(g, i, connected) {
 	if (!connected) {
 		say(g, `${s.name} left the table.`);
 		if (handLive(g) && g.hand.toAct === i) {
+			if (g.hand.betting === false) return g.rules.away && g.rules.away(g, i); // e.g. stands pat at the draw
 			applyMove(g, i, autoMoveFor(g, i));
 			advance(g);
 		}
@@ -331,7 +332,7 @@ export const HOLDEM = {
 export function legalMoves(g, i) {
 	const h = g.hand;
 	const s = g.seats[i];
-	if (!handLive(g) || h.toAct !== i || !canAct(s)) return null;
+	if (!handLive(g) || h.toAct !== i || !canAct(s) || h.betting === false) return null;
 	const toCall = Math.min(h.currentBet - s.bet, s.stack);
 	const maxTo = s.bet + s.stack;
 	const othersCanAct = g.seats.some((o, j) => j !== i && canAct(o));
@@ -430,7 +431,10 @@ export function advance(g) {
 		}
 		h.currentBet = 0;
 		h.minRaise = g.bb * g.mult;
-		if (!g.rules.nextStreet(g)) return finish(g);
+		const street = g.rules.nextStreet(g);
+		if (!street) return finish(g);
+		if (street === 'wait') return; // a step that isn't betting (the draw): the variant moves it on
+
 	}
 	throw new Error('advance() did not settle');
 }
@@ -577,6 +581,12 @@ export function viewFor(g, viewer) {
 export const inPlay = (g, i) => (handLive(g) && g.seats[i] ? g.seats[i].total : 0);
 // What seat i put into the last hand, live or over (until the next deal).
 export const putIn = (g, i) => (g.hand && g.seats[i] && g.seats[i].inHand ? g.seats[i].total : 0);
+// The part of it someone else matched: an all-in nobody called gets its excess back unwon.
+export function called(g, i) {
+	const mine = putIn(g, i);
+	const most = g.seats.reduce((m, s, j) => (s && j !== i && s.inHand ? Math.max(m, s.total) : m), 0);
+	return Math.min(mine, most);
+}
 
 // Stops the hand: every bet goes back (a shot ended the night).
 export function abort(g) {
@@ -606,18 +616,21 @@ export function pokerAdapter(name, title, rules, opts = {}) {
 		joined: (g, i) => Object.assign(g.seats[i], handFields()),
 		inPlay,
 		putIn,
+		called,
 		abort,
 		timeout(g) {
 			if (!handLive(g)) return;
 			const i = g.hand.toAct;
+			if (g.hand.betting === false) return rules.away && rules.away(g, i);
 			act(g, i, autoMoveFor(g, i).move);
 		},
 		canDeal,
 		deal: (g) => startHand(g),
 		bigBet: (g) => g.bb * g.mult,
 		stakes: (g) => (rules.name === 'stud' ? `ante ${5 * g.mult} · bring-in ${g.sb * g.mult}` : `blinds ${g.sb * g.mult}/${g.bb * g.mult}`),
-		action: (g, i, msg) => act(g, i, String(msg.move), msg.amount),
-		viewFor,
+		action: (g, i, msg) => (rules.action && rules.action(g, i, msg)) || act(g, i, String(msg.move), msg.amount),
+		viewFor: (g, i) => (rules.view ? rules.view(g, i, viewFor(g, i)) : viewFor(g, i)),
+		max: opts.max,
 	};
 }
 

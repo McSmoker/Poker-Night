@@ -1,9 +1,9 @@
 // Bot tests: it only plays legal moves and uses the broke menu. Run: gjs -m test/bot.test.js
 import * as R from '../js/room.js';
-import { decide, equity, isBot } from '../js/bot.js';
+import { decide, equity, isBot, blackjack } from '../js/bot.js';
 import { parseCard } from '../js/poker.js';
 import { test, eq, ok, report } from './harness.js';
-const ALL = ['poker', 'stud', 'dice']; // Hold'em is off the floor, but its table is handy for tests
+const ALL = ['poker', 'stud', 'draw', 'bj', 'dice']; // Hold'em is off the floor, but its table is handy for tests
 
 function bots(n, game) {
 	const r = R.newRoom({ tables: ALL });
@@ -58,26 +58,56 @@ test('aces beat one random hand most of the time', () => {
 test("Hold'em: bots only make legal moves", () => play(bots(4, 'poker'), 30));
 test('Stud: bots only make legal moves', () => play(bots(5, 'stud'), 20));
 test('Street Dice: bots only make legal moves', () => play(bots(3, 'dice'), 30));
-
-test('a broke bot asks the table, then borrows', () => {
-	const r = bots(2);
-	r.seats[0].stack = 0;
-	r.seats[1].stack = 2000;
-	const mem = {};
-	eq(decide(R.viewFor(r, 0, 0), { mem, now: 0 }).t, 'ask');
-	R.request(r, 0, { t: 'ask', amount: 300 }, 0);
-	eq(decide(R.viewFor(r, 0, 1000), { mem, now: 1000 }), null, 'waits for offers');
-	const later = decide(R.viewFor(r, 0, 30000), { mem, now: 30000 });
-	ok(['bank', 'gamble'].includes(later.t), later.t);
+test('Five Card Draw: bots only make legal moves, and every chip stays', () => {
+	const r = bots(5, 'draw');
+	const before = r.seats.reduce((t, s) => t + (s ? s.stack : 0), 0);
+	play(r, 30);
+	R.tidy(r);
+	eq(r.seats.reduce((t, s) => t + (s ? s.stack : 0), 0), before);
+	ok(R.table(r, 'draw').g.handNo >= 10, 'hands got played');
+});
+test('Blackjack: bots only make legal moves, and every chip stays, six at a table', () => {
+	const r = bots(6, 'bj');
+	const before = r.seats.reduce((t, s) => t + (s ? s.stack : 0), 0);
+	play(r, 30);
+	R.tidy(r);
+	eq(r.seats.reduce((t, s) => t + (s ? s.stack : 0), 0), before);
+	ok(R.table(r, 'bj').g.handNo >= 10, 'hands got played');
+});
+test('Blackjack Duel: a bot hits a small hand and stands on a big one', () => {
+	const v = (t) => ({ you: 0, legal: { hit: true, stand: true }, seats: [{ total: t }, { inHand: true, showing: 5, stood: false }] });
+	eq(blackjack(v(9), () => 0.5).move, 'hit');
+	eq(blackjack(v(19), () => 0.5).move, 'stand');
+});
+test('Blackjack Duel: a bot raises a strong hand and folds a weak one to a raise at the end', () => {
+	const v = (t, legal, phase) => ({ you: 0, legal, hand: { phase }, seats: [{ total: t }, { inHand: true, showing: 10, stood: true }] });
+	eq(blackjack(v(20, { check: true, raise: 50 }, 'bet'), () => 0.5).move, 'raise');
+	eq(blackjack(v(14, { call: 50, fold: true }, 'last bet'), () => 0.5).move, 'fold');
+	eq(blackjack(v(20, { call: 50, fold: true }, 'last bet'), () => 0.5).move, 'call');
 });
 
-test('a bot takes a friend offer that beats the bank', () => {
+test('with no person in the room, a broke bot goes straight to crime', () => {
 	const r = bots(2);
 	r.seats[0].stack = 0;
-	r.seats[1].stack = 2000;
+	r.seats[1].stack = 0; // nothing to pick
+	const m = decide(R.viewFor(r, 0, 0), { mem: {}, now: 0, rnd: () => 0 });
+	eq(m, { t: 'crime', kind: 'shoplift' });
+	R.request(r, 0, m, 0);
+	ok(r.seats[0].jobs === 1);
+});
+
+test("bots don't lend to bots, or borrow from them", () => {
+	const r = bots(2);
+	R.addPlayer(r, 'p', 'Human');
+	r.seats[0].stack = 0;
+	r.seats[1].stack = 5000;
 	R.request(r, 0, { t: 'ask', amount: 300 });
-	R.request(r, 1, { t: 'offer', to: 0, amount: 300, rate: 0.2 });
-	eq(decide(R.viewFor(r, 0), { mem: {} }).t, 'accept');
+	ok(decide(R.viewFor(r, 1), { mem: {}, rnd: () => 0 }) === null, 'no offer to a bot');
+	R.request(r, 1, { t: 'offer', to: 0, amount: 300, rate: 0.2 }); // as if a bot did anyway
+	eq(decide(R.viewFor(r, 0, 1000), { mem: { askedAt: 0 }, now: 1000 }), null, "a bot's offer is ignored");
+	r.seats[2].stack = 0;
+	R.request(r, 2, { t: 'ask', amount: 300 }, 0);
+	eq(decide(R.viewFor(r, 1), { mem: {}, rnd: () => 0 }).t, 'offer', 'a person is lent to');
 });
 
 test('a bot on the floor walks to the busiest table', () => {
@@ -108,17 +138,18 @@ test('a bot answers a coin flip', () => {
 	eq(decide(R.viewFor(r, 0), { mem: {}, rnd: () => 0 }).yes, true);
 });
 
-test('a broke bot waits for every person in the room to answer its ask', () => {
+test('a broke bot asks the person, then turns to crime after a minute or a No', () => {
 	const r = bots(2);
 	R.addPlayer(r, 'p', 'Human');
 	r.seats[0].stack = 0;
 	const mem = {};
 	eq(decide(R.viewFor(r, 0, 0), { mem, now: 0 }).t, 'ask');
 	R.request(r, 0, { t: 'ask', amount: 300 }, 0);
-	eq(decide(R.viewFor(r, 0, 600000), { mem, now: 600000 }), null, 'still waiting after ten minutes');
+	eq(decide(R.viewFor(r, 0, 59000), { mem, now: 59000 }), null, 'still waiting');
+	eq(decide(R.viewFor(r, 0, 61000), { mem, now: 61000 }).t, 'crime', 'a minute is up');
+	const mem2 = { askedAt: 0 };
 	R.request(r, 2, { t: 'decline', to: 0 }, 0);
-	const next = decide(R.viewFor(r, 0, 600000), { mem, now: 600000 });
-	ok(['bank', 'gamble'].includes(next.t), next.t);
+	eq(decide(R.viewFor(r, 0, 1000), { mem: mem2, now: 1000 }).t, 'crime', 'the person said No');
 });
 
 test("a broke bot takes a person's offer, even a dear one", () => {
@@ -130,23 +161,26 @@ test("a broke bot takes a person's offer, even a dear one", () => {
 	eq(decide(R.viewFor(r, 0), { mem: { askedAt: 0 } }).t, 'accept');
 });
 
-test('bots do no crime: one that owes too much goes home', () => {
-	const r = bots(2);
+test('crimes with a victim only hit bots: never a person, and never the gun', () => {
+	const r = bots(3);
+	R.addPlayer(r, 'p', 'Human');
+	r.seats[3].stack = 5000;
 	r.seats[0].stack = 0;
-	r.seats[0].debts = [{ to: 'bank', amount: 5000 }];
-	eq(decide(R.viewFor(r, 0), { mem: {} }), { t: 'home' });
-	R.request(r, 0, { t: 'home' });
-	eq(r.seats[0], null, 'its seat is free');
-	const h = R.addPlayer(r, 'p', 'Human');
-	r.seats[h].stack = 0;
-	eq(R.request(r, h, { t: 'home' }), false, 'only bots go home that way');
-	ok(r.seats[h]);
-	// Over many tries, a broke bot never picks crime.
-	r.seats[1].stack = 0;
-	for (let k = 0; k < 50; k++) {
-		const m = decide(R.viewFor(r, 1, 1e6), { mem: { askedAt: 0 }, now: 1e6, rnd: Math.random });
-		ok(!m || !['crime', 'shoot', 'gun'].includes(m.t), m && m.t);
+	r.seats[0].debts = [{ to: 'law', amount: 5000 }];
+	r.seats[0].xp = 200; // a Don: every crime is open
+	r.seats[0].gun = true;
+	const seen = new Set();
+	for (let k = 0; k < 200; k++) {
+		const m = decide(R.viewFor(r, 0, 1e6), { mem: {}, now: 1e6, rnd: Math.random });
+		ok(m && m.t === 'crime', JSON.stringify(m));
+		if (m.target != null) ok(m.target === 1 || m.target === 2, 'a bot is the mark: ' + JSON.stringify(m));
+		seen.add(m.kind);
 	}
+	for (const k of ['shoplift', 'barburg', 'bankburg', 'pick', 'rob']) ok(seen.has(k), k);
+	ok(!seen.has('robpot'), 'no hand going');
+	const m = decide(R.viewFor(r, 0, 1e6), { mem: {}, now: 1e6, rnd: () => 0 });
+	R.request(r, 0, m, 1e6);
+	ok(r.seats[0].jobs === 1, 'the crime goes through');
 });
 
 test('bots follow a person: they leave a table without people for one with room', () => {

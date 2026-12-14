@@ -1,5 +1,6 @@
 // The bar: a window on the floor that sells the Hustle cards and takes bounties (rules in js/bar.js).
 import { $, el, fmt, fitBank } from './ui.js';
+import { cardName } from './poker.js';
 
 // Heat: the odds a cheat is caught, by heat step (bar.js CATCH).
 const CAUGHT = ['1 in 5', '1 in 3', '1 in 2', '2 in 3'];
@@ -16,9 +17,9 @@ function heatMeter(heat) {
 }
 
 export const INFO = {
-	peek: ['img/props/t-siren.png', '👁', 'During a Stud hand, see one face-down card of a player who is still in. They find out someone looked, not who. Once a hand.'],
-	mull: ['img/props/t-hourglass.png', '↺', 'At Stud, on your turn on 3rd street, swap a face-down card for a new one. At Street Dice, roll a come-out craps again.'],
-	sleeve: ['img/props/t-trophy.png', 'A', 'At Stud, on your turn, swap a face-down card for an ace. If the dealer notices, you fold, lose what you put in, pay a fine of twice the price and go to jail.'],
+	peek: ['img/props/t-siren.png', '👁', 'At a card table (Stud, Draw, Blackjack), see one face-down card of a player who is still in. They find out someone looked, not who. Once a hand.'],
+	mull: ['img/props/t-hourglass.png', '↺', 'At a card table, on your turn, swap one of your face-down cards for a new one. At Street Dice, roll a come-out craps again.'],
+	sleeve: ['img/props/t-trophy.png', 'A', 'At a card table, on your turn, swap a face-down card for an ace. If the dealer notices, you fold, lose what you put in, pay a fine of twice the price and go to jail.'],
 	loaded: ['img/chips-dice.png', '⚅', 'At Street Dice, as the shooter, your come-out is a sure 7 or 11. If a fader spots it, you pay them double, pay a fine of twice the price and go to jail.'],
 };
 
@@ -132,6 +133,13 @@ export function hustleCard(kind, cls = '') {
 	return c;
 }
 
+// One of your face-down cards, by what it is (you can see your own).
+function downName(v, k) {
+	const me = v.seats && v.seats[v.you];
+	const c = me && me.hole ? me.hole[k] : null;
+	return c != null ? `your ${cardName(c)}` : `face-down card ${k + 1}`;
+}
+
 // Your Hustle cards, laid out under the table. The ones you can play right now light up; click
 // one to see what it does here.
 let hustleOpen = null;
@@ -185,10 +193,10 @@ export function renderHustle(v, sendFn) {
 		for (const j of H.peek) opt((v.players[j] ? v.players[j].name : 'Someone'), { t: 'peek', seat: j });
 	} else if (open === 'mull') {
 		pick.append(el('span', 'label', 'Mulligan: swap'));
-		H.mull.forEach((k) => opt(`face-down card ${k + 1}`, { t: 'mulligan', card: k }));
+		H.mull.forEach((k) => opt(downName(v, k), { t: 'mulligan', card: k }));
 	} else if (open === 'sleeve') {
 		pick.append(el('span', 'label', 'Ace up the sleeve for'));
-		H.sleeve.forEach((k) => opt(`face-down card ${k + 1}`, { t: 'sleeve', card: k }));
+		H.sleeve.forEach((k) => opt(downName(v, k), { t: 'sleeve', card: k }));
 		pick.append(el('small', 'hint', `Caught ${CAUGHT[v.heat || 0]} right now.`));
 	}
 	box.append(pick);

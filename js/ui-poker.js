@@ -1,8 +1,10 @@
-// Hold'em and Seven Card Stud: the table and the action bar.
+// Hold'em, Seven Card Stud, Five Card Draw and Blackjack: the table and the action bar.
 import { $, el, fmt, cardEl, seatOrder, setChips, forgetChips, flyChips, centerIn } from './ui.js';
 import { avatar } from './sprites.js';
 
 let actionsKey = '';
+// Five Card Draw: the cards you picked to swap (positions), for the hand and draw they belong to.
+let picked = { key: '', ks: [] };
 // What the table looked like last time, so chips can move: bets into the pot, the pot to the winner.
 let last = { handNo: null, bets: {}, paid: null };
 
@@ -26,10 +28,19 @@ export function renderPoker(v, ctx) {
 	const h = v.hand;
 	const done = h && h.phase === 'done';
 	const stud = v.variant === 'stud';
+	const five = v.variant === 'draw';
+	const bj = v.variant === 'bj';
+	const no = v.handNo ? ` · Hand ${v.handNo}` : '';
 	$('info').textContent = stud
-		? `Seven Card Stud · Ante 5, bring-in ${v.sb}${v.handNo ? ` · Hand ${v.handNo}` : ''}`
-		: `Hold'em · Blinds ${v.sb}/${v.bb}${v.handNo ? ` · Hand ${v.handNo}` : ''}`;
-	$('poker-table').classList.toggle('stud', stud);
+		? `Seven Card Stud · Ante ${5 * v.mult}, bring-in ${v.sb}${no}`
+		: five ? `Five Card Draw · Blinds ${v.sb}/${v.bb}${no}${h && h.phase !== 'done' ? ` · ${h.phase}` : ''}`
+		: bj ? `Blackjack · ${fmt(v.bet)} each, closest to 21 wins${no}`
+		: `Hold'em · Blinds ${v.sb}/${v.bb}${no}`;
+	$('poker-table').classList.toggle('stud', stud || five);
+	$('poker-table').classList.toggle('bj', bj);
+	const drawing = !!(v.legal && v.legal.draw);
+	const pickKey = `${v.handNo}:${drawing}`;
+	if (picked.key !== pickKey) picked = { key: pickKey, ks: [] };
 
 	const winners = new Set();
 	const hiCards = new Set();
@@ -55,7 +66,8 @@ export function renderPoker(v, ctx) {
 		for (const r of h.results) {
 			const names = r.winners.map((i) => (v.seats[i] ? v.seats[i].name : v.players[i] ? v.players[i].name : 'Someone')).join(' & ');
 			const verb = r.winners.length > 1 ? 'split' : 'wins';
-			result.append(el('div', '', `${names} ${verb} ${fmt(r.amount)}${r.hand ? ` · ${r.hand}` : ''}`));
+			if (r.push) result.append(el('div', '', `A tie, ${r.hand}: both bets go back`));
+			else result.append(el('div', '', `${names} ${verb} ${fmt(r.amount)}${r.hand ? ` · ${r.hand}` : ''}`));
 		}
 	} else if (!h) {
 		const players = v.seats.filter(Boolean).length;
@@ -92,8 +104,25 @@ export function renderPoker(v, ctx) {
 		const cards = el('div', 'cards');
 		s.hole.forEach((c, k) => {
 			const card = cardEl(c, `${v.handNo}s${i}c${k}`, { hi: hiCards.has(c) });
-			// Stud: your face-down cards are lifted and dimmed so you know only you see them.
-			if (stud && c != null && !s.up[k] && !(done && h.showdown)) card.classList.add('down');
+			// Stud and Blackjack: your face-down cards are lifted and dimmed so you know only you see them.
+			if ((stud || bj) && c != null && !s.up[k] && !(done && h.showdown)) card.classList.add('down');
+			// Five Card Draw: at your draw, click the cards you want to swap.
+			if (drawing && i === v.you) {
+				card.classList.add('pickable');
+				card.classList.toggle('picked', picked.ks.includes(k));
+				card.tabIndex = 0;
+				card.setAttribute('role', 'checkbox');
+				card.setAttribute('aria-checked', String(picked.ks.includes(k)));
+				const toggle = () => {
+					if (picked.ks.includes(k)) picked.ks = picked.ks.filter((x) => x !== k);
+					else if (picked.ks.length < v.legal.draw.max) picked.ks = [...picked.ks, k];
+					else return;
+					actionsKey = '';
+					renderPoker(v, ctx);
+				};
+				card.addEventListener('click', toggle);
+				card.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle()));
+			}
 			cards.append(card);
 		});
 		seat.append(cards);
@@ -108,7 +137,7 @@ export function renderPoker(v, ctx) {
 		const bounty = v.players[i] ? v.players[i].bounty : 0;
 		if (bounty) money.append(el('span', 'bounty-pill', ` 🎯 ${fmt(bounty)}`));
 		plate.append(el('span', 'name', s.name + (i === v.you ? ' (you)' : '')), money);
-		if (!stud && i === v.button) plate.append(Object.assign(el('span', 'dealer', 'D'), { title: 'The button: acts last' }));
+		if (!stud && !bj && i === v.button) plate.append(Object.assign(el('span', 'dealer', 'D'), { title: 'The button: acts last' }));
 		seat.append(plate);
 
 		let tag = '';
@@ -117,6 +146,9 @@ export function renderPoker(v, ctx) {
 		else if (s.allIn && s.inHand && !s.folded) tag = 'All in';
 		else if (s.folded) tag = 'Folded';
 		else if (s.stack === 0 && !s.inHand) tag = 'Out of chips';
+		else if (bj && h && !done && s.inHand && s.busted) tag = `Bust · ${s.total}`;
+		else if (bj && h && !done && s.inHand) tag = s.total != null ? `${s.total}${s.stood ? ' · stands' : ''}` : `showing ${s.showing}${s.stood ? ' · stands' : ''}`;
+		else if (five && h && h.swaps && h.swaps[i] != null && s.inHand) tag = h.swaps[i] ? `drew ${h.swaps[i]}` : 'stood pat';
 		if (s.best) tag = s.best;
 		if (tag) seat.append(el('div', 'tag', tag));
 
@@ -177,7 +209,7 @@ function renderActions(v, ctx) {
 	const box = $('actions');
 	const L = v.legal;
 	const h = v.hand;
-	const key = JSON.stringify(['poker', L, v.handNo, v.watching]);
+	const key = JSON.stringify(['poker', L, v.handNo, v.watching, picked.ks, h && h.toAct]);
 	if (key === actionsKey && L) return; // keep the slider where the player left it
 	actionsKey = key;
 	box.replaceChildren();
@@ -186,8 +218,56 @@ function renderActions(v, ctx) {
 		if (v.watching) box.append(el('div', 'waiting', 'Watching from the rail. Face-down cards stay hidden.'));
 		else if (h && h.phase !== 'done' && h.toAct >= 0) {
 			const who = v.seats[h.toAct];
-			box.append(el('div', 'waiting', who ? `${who.name} to act…` : ''));
+			const doing = h.phase === 'the draw' ? 'is drawing' : 'to act';
+			box.append(el('div', 'waiting', who ? `${who.name} ${doing}…` : ''));
 		}
+		return;
+	}
+	// Five Card Draw: swap the cards you picked, or stand pat.
+	if (L.draw) {
+		const n = picked.ks.length;
+		box.append(el('div', 'hint', `Click up to ${L.draw.max} of your cards to swap them for new ones.`));
+		const go = el('button', 'raise-go', n ? `Swap ${n} card${n > 1 ? 's' : ''}` : 'Stand pat');
+		go.addEventListener('click', () => ctx.act('draw', undefined, { cards: picked.ks.slice() }));
+		const row = el('div', 'row');
+		row.append(go);
+		if (n) {
+			const clear = el('button', '', 'Keep all');
+			clear.addEventListener('click', () => {
+				picked.ks = [];
+				actionsKey = '';
+				renderPoker(v, ctx);
+			});
+			row.append(clear);
+		}
+		box.append(row);
+		return;
+	}
+	// Blackjack: hit or stand, and the betting rounds (check or raise one bet; call or fold).
+	if (v.variant === 'bj') {
+		const me = v.seats[v.you];
+		const opps = v.seats.filter((s, i) => s && i !== v.you && s.inHand && !s.folded && !s.busted);
+		const row = el('div', 'row');
+		const btn = (cls, text, move) => {
+			const b = el('button', cls, text);
+			b.addEventListener('click', () => ctx.act(move));
+			row.append(b);
+		};
+		if (L.stand) {
+			if (L.hit) btn('call', 'Hit', 'hit');
+			btn('raise-go', 'Stand', 'stand');
+			box.append(el('div', 'hint', L.hit ? `You have ${me.total}. Over 21 loses.` : `You have ${me.total}.`), row);
+			return;
+		}
+		const theirs = opps.map((o) => `${o.name} shows ${o.showing}${o.stood ? ' and stands' : ''}`).join(', ');
+		if (L.fold) {
+			btn('fold', 'Fold', 'fold');
+			btn('call', `Call ${fmt(L.call)}`, 'call');
+		} else {
+			btn('call', 'Check', 'check');
+			if (L.raise) btn('raise-go', `Raise ${fmt(L.raise)}`, 'raise');
+		}
+		box.append(el('div', 'hint', `You have ${me.total}. ${theirs}.`), row);
 		return;
 	}
 	const me = v.seats[v.you];
@@ -250,6 +330,7 @@ function renderActions(v, ctx) {
 
 export function resetPokerActions() {
 	actionsKey = '';
+	picked = { key: '', ks: [] };
 	last = { handNo: null, bets: {}, paid: null };
 	forgetChips('p:');
 }

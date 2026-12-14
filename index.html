@@ -117,26 +117,15 @@
 				<h2 id="tables-h">Tables</h2>
 				<ul class="table-list" id="table-list"></ul>
 			</section>
-			<section class="panel-box asks" id="asks-box" aria-labelledby="asks-h" hidden>
-				<h2 id="asks-h">Asking for money</h2>
-				<ul class="asks-list" id="asks"></ul>
-			</section>
-			<section class="panel-box" id="money-box" aria-labelledby="money-h" hidden>
-				<h2 id="money-h">Your money</h2>
+			<section class="panel-box you-box" id="money-box" aria-labelledby="money-h" hidden>
+				<h2 id="money-h">You</h2>
+				<div id="rap" hidden></div>
 				<div id="money"></div>
 			</section>
-			<section class="panel-box rap-box" id="rap-box" aria-labelledby="rap-h" hidden>
-				<h2 id="rap-h">Rap sheet</h2>
-				<div id="rap"></div>
-			</section>
-			<section class="panel-box" aria-labelledby="people-h">
-				<h2 id="people-h">Who's here</h2>
-				<div id="challenge-box"></div>
-				<ul class="people" id="people"></ul>
-			</section>
 			<section class="panel-box standings" aria-labelledby="standings-h">
-				<h2 id="standings-h">Standings</h2>
-				<ol id="standings"></ol>
+				<h2 id="standings-h">Who's here</h2>
+				<div id="challenge-box"></div>
+				<ol class="people" id="standings"></ol>
 				<p class="records" id="records"></p>
 			</section>
 			<section class="panel-box host" id="host-box-panel" aria-labelledby="host-h" hidden>
@@ -183,6 +172,7 @@
 	</div>
 	<div id="coin" class="coin-flip" hidden aria-live="polite"></div>
 	<dialog id="heist" class="heist" aria-label="Your job" aria-live="polite"></dialog>
+	<ul id="asks" class="asks-note" aria-live="polite" aria-label="Notes: asks for money and debts paid" hidden></ul>
 	<div id="toast" class="toast" role="status" hidden></div>
 </body>
 </html>
