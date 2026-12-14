@@ -116,6 +116,17 @@ function dice(v, rnd, mem, now) {
 	return null;
 }
 
+// A job, with whatever the bot has unlocked: half the time it picks the richest pocket it can
+// reach, otherwise it brings a lookout if it has one.
+function crime(v, rnd) {
+	const me = v.bank.me;
+	if (me.pick && me.pickable.length && rnd() < 0.5) {
+		const to = me.pickable.reduce((a, b) => (v.players[b].stack > v.players[a].stack ? b : a));
+		return { t: 'pick', to };
+	}
+	return me.lookout ? { t: 'crime', lookout: true } : { t: 'crime' };
+}
+
 // What to do at 0, with a loan, or when a friend asks for money. `mem` is the bot's own notes.
 function money(v, rnd, mem, now) {
 	const b = v.bank;
@@ -124,7 +135,7 @@ function money(v, rnd, mem, now) {
 	if (me.broke && v.at) return null; // the broke menu is at the Bank window: leave the table first
 	if (me.broke) {
 		// Owing too much: nobody lends, so it's crime.
-		if (me.overLimit) return { t: 'crime' };
+		if (me.overLimit) return crime(v, rnd);
 		const offers = b.offers.filter((o) => o.to === v.you).sort((x, y) => x.owed / x.amount - y.owed / y.amount);
 		if (offers.length && offers[0].owed / offers[0].amount < 1 + b.rate) return { t: 'accept', id: offers[0].id };
 		if (!me.asking && mem.askedAt == null) {
@@ -145,7 +156,7 @@ function money(v, rnd, mem, now) {
 		mem.askedAt = null;
 		const x = rnd();
 		const amount = Math.min(b.bankMax, 300 + 100 * Math.floor(rnd() * 5));
-		if (x < 0.4 || amount < 1) return { t: 'crime' };
+		if (x < 0.4 || amount < 1) return crime(v, rnd);
 		if (x < 0.6) return { t: 'gamble', amount, tier: Math.floor(rnd() * 3) };
 		return { t: 'bank', amount };
 	}

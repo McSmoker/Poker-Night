@@ -61,6 +61,24 @@ test('getting your own bet back is not a win', () => {
 	eq(B.cash(r.seats[0]), 30);
 });
 
+test('while a hand runs, bets come out of loaned chips first', () => {
+	const r = room([0, 2000]);
+	B.bankLoan(r, 0, 1000);
+	hand(r, { 0: 200, 1: -200 }); // 200 cash, 1,000 loaned
+	B.markRound(r);
+	r.seats[0].stack -= 300; // bets on the felt
+	eq(B.loaned(r.seats[0]), 700, 'the bet shows as spent from the loan');
+	eq(B.cash(r.seats[0]), 200, 'cash is untouched');
+	r.seats[0].stack -= 800;
+	eq(B.loaned(r.seats[0]), 0);
+	eq(B.cash(r.seats[0]), 100, 'past the loan, bets come from cash');
+	r.seats[0].stack += 1100; // the pot comes back
+	eq(B.loaned(r.seats[0]), 1000);
+	B.settleRound(r);
+	eq(B.loaned(r.seats[0]), 1000);
+	eq(B.cash(r.seats[0]), 200);
+});
+
 test('the loan is due when the loaned chips are gone: paid from cash', () => {
 	const r = room([0, 4000]);
 	B.bankLoan(r, 0, 1000);
@@ -198,14 +216,49 @@ test("a friend's gamble pays the friend", () => {
 test('crime: chips, or jail for 1 to 5 minutes', () => {
 	const r = room([0, 0, 1000], [100, 20, 999, 240]);
 	const won = B.tryCrime(r, 0, 0);
-	eq(won, { ok: true, amount: 300 });
+	eq(won, { kind: 'job', ok: true, amount: 300, cut: 0 });
 	eq(r.seats[0].stack, 300);
 	const lost = B.tryCrime(r, 1, 0);
-	eq(lost, { ok: false, ms: 300000 });
+	eq(lost, { kind: 'job', ok: false, ms: 300000 });
 	ok(!B.broke(r, 1, 299999), 'in jail');
 	throws(() => B.bankLoan(r, 1, 10, 1000));
 	eq(B.nextRelease(r, 0), 300000);
 	ok(B.broke(r, 1, 300000), 'out again');
+	const mine = (i) => B.bankView(r, i, 0).crimes.map(({ ok, amount, ms }) => ({ ok, amount, ms }));
+	eq(mine(0), [{ ok: true, amount: 300, ms: undefined }], 'each player sees their own jobs, to play them out');
+	eq(mine(1), [{ ok: false, amount: undefined, ms: 300000 }]);
+	eq(mine(2), []);
+});
+
+test('crime opens up: a lookout after one job, pickpocketing after two', () => {
+	const r = room([0, 0, 1000], [999, 0, 100, 0, 0]);
+	throws(() => B.tryCrime(r, 0, 0, true), 'no lookout before a first job');
+	throws(() => B.pickpocket(r, 0, 2, 0), 'no pickpocketing yet');
+	B.tryCrime(r, 0, 0); // 999: caught, jail for 1 minute
+	ok(R.viewFor(r, 0, 60000).bank.me.lookout);
+	const job = B.tryCrime(r, 0, 60000, true); // 100 < 550: away with 100 + 0 = 100, the lookout keeps 30
+	eq(job, { kind: 'lookout', ok: true, amount: 70, cut: 30 });
+	r.seats[0].stack = 0;
+	const v = R.viewFor(r, 0, 60000).bank.me;
+	ok(v.pick);
+	eq(v.pickable, [2], 'only someone with cash');
+	const got = B.pickpocket(r, 0, 2, 60000); // 0 < 400: lifts 10% of 1000
+	eq(got, { kind: 'pick', ok: true, amount: 100, victim: 'P2' });
+	eq([r.seats[0].stack, r.seats[2].stack], [100, 900]);
+	ok(R.viewFor(r, 2).news.some((n) => n.kind === 'picked' && n.amount === 100), 'the victim notices');
+	ok(!R.viewFor(r, 1).news.length, 'nobody else does');
+	throws(() => B.pickpocket(r, 0, 2, 60000), 'only when broke');
+});
+
+test('a lookout halves the sentence; a caught pickpocket goes to jail', () => {
+	const r = room([0, 0, 1000], [0, 0, 999, 240, 999, 240]);
+	B.tryCrime(r, 0, 0); // got away
+	r.seats[0].stack = 0;
+	eq(B.tryCrime(r, 0, 0, true), { kind: 'lookout', ok: false, ms: 150000 });
+	const caught = B.pickpocket(r, 0, 2, 150000);
+	eq(caught, { kind: 'pick', ok: false, ms: 300000, victim: 'P2' });
+	eq(r.seats[2].stack, 1000);
+	ok(B.jailed(r.seats[0], 150001));
 });
 
 test('a real hand: the loan burns with the loss, and the room settles at the next deal', () => {

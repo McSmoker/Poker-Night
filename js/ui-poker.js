@@ -93,6 +93,10 @@ export function renderPoker(v, ctx) {
 		const [cash, loaned] = cashOf(v, i);
 		const money = el('span', 'stack', `💵 ${fmt(cash)}`);
 		if (loaned) money.append(el('span', 'loan', ` 💸 ${fmt(loaned)}`));
+		const owes = v.players[i] ? v.players[i].owes : 0;
+		if (owes) money.append(el('span', 'owes', ` 🧾 ${fmt(owes)}`));
+		const bounty = v.players[i] ? v.players[i].bounty : 0;
+		if (bounty) money.append(el('span', 'bounty-pill', ` 🎯 ${fmt(bounty)}`));
 		plate.append(el('span', 'name', s.name + (i === v.you ? ' (you)' : '')), money);
 		if (!stud && i === v.button) plate.append(Object.assign(el('span', 'dealer', 'D'), { title: 'The button: acts last' }));
 		seat.append(plate);

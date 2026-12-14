@@ -27,7 +27,7 @@ starts over.
 - **Coin flips**: challenge anyone from the side panel (or by clicking them on the floor) and set a stake. If
   they accept, a coin flips on the spot and the winner takes both stakes. Nobody changes tables.
 - **The side panel**, at the floor and at every table, folds away with one button and remembers how you left
-  it: the tables and who sits where, asks for money (Offer or No), your loan and debts with **Walk to the
+  it, and reaches a little over the edge of the game so its rows have room: the tables and who sits where, asks for money (Offer or No), your loan and debts with **Walk to the
   Bank**, who's here with their Flip button, the standings, and the host's block at the bottom.
 - The **host's browser runs everything**: it shuffles, runs the rules and sends each player only what they may
   see. Players connect straight to the host with [PeerJS](https://peerjs.com) (WebRTC). PeerJS's free public
@@ -41,13 +41,21 @@ starts over.
   - **Ask the room**: anyone can offer a loan at their own rate, or a gamble, lending up to all their cash but 1,
     or say No.
   - **Try crime**: 35% chance of 100 to 500 chips, otherwise 1 to 5 minutes in the jail cell on the floor,
-    with a countdown everyone can see.
+    with a countdown everyone can see. The job plays out on your screen: you sneak across a dark street,
+    then a piggy bank pops and the cash flies, or the sirens flash and the bars slam down.
+    Crime is for broke players only, as often as you like, and it opens up the more you do it: after one
+    job you can bring a **lookout** (55%, half the sentence, they keep 30% of the take); after two you can
+    **pick a pocket** on the floor (40% to lift 10% of their cash, at least 20; they notice, not who;
+    caught, you go to jail and they know).
 
-  Hands you lose use the borrowed chips up first; what you win is your own cash. When the borrowed chips are
+  Bets come out of the borrowed chips first, and you see the 💸 go down as you bet; what you win is your
+  own cash. When the borrowed chips are
   gone the loan is due: it's paid from your cash, and what's missing becomes a debt. Each debt takes 5% of
   every win (all debts together take at most half) until it's paid. What goes to the bank leaves the game;
   what goes to a friend is theirs. You can pay a loan off early. Nobody lends to a player who owes more than
-  3× the start stack: then crime is the only way back.
+  3× the start stack: then crime is the only way back. While you owe anything, a red **You owe** badge sits
+  in the top bar (it shakes when the debt grows; click it for the Bank), and every seat at a table shows
+  🧾 what that player owes.
 - **The host's block** (at the bottom of the side panel): add a bot at a table you pick or let it wander,
   remove bots, set the debt cut, copy the invite link and **Last call**: every table plays one more hand, then
   everyone sees the final standings on the floor, the biggest pot and the hottest dice streak. Closing the
@@ -56,10 +64,20 @@ starts over.
   when a table gets too small, and leave when they're broke or after a big win. A bot the host placed stays
   put until it's broke. Bots never take a choice away from a person: at dice they bet or pass only after every
   person has. A broke bot asks the room and waits until every person has offered or said No.
-- **The bar** on the floor sells Hustle cards for cash (the money leaves the game); you carry one of each.
+- **The bar** on the floor sells Hustle cards for cash (the money leaves the game); you carry three in all,
+  shown as cards under the table that light up when you can play them. Prices are multiplied by the highest
+  stakes step on the floor. Bots don't buy them.
   **Peek** (50): during a Stud hand, see one face-down card of a player still in; they're told someone looked.
   **Mulligan** (100): at Stud, on your turn on 3rd street, swap a face-down card; at Street Dice, roll a
   come-out craps again.
+  **Ace up the Sleeve** (200): at Stud, once a hand, on your turn, swap a face-down card for an ace still in
+  the deck. 1 in 5 the dealer notices: you fold (your chips stay in the pot), stand up and go to jail.
+  **Loaded Dice** (200): as the shooter, before the come-out, a sure 7 or 11. 1 in 5 a fader spots them:
+  every fader gets double their bet from you, you lose the dice and go to jail.
+  A caught cheat sets off the sirens for the whole floor.
+- **Bounties**: at the bar, put cash (100 or more, times the stakes step) on another player's head. A 🎯
+  floats over them. Whoever takes their last chip collects it; if nobody does, it comes back at the end
+  of the night.
 - **Sound**: chips, dice, the coin and a cheer, made in the browser. The 🔊 button in the top bar mutes it.
 
 ## Play
@@ -94,7 +112,7 @@ optional):
 - `js/room.js`: the floor: players and chips, the tables, sitting and leaving, the dealers, rising stakes,
   the rail, coin flips, last call, standings, and `request`, which handles every message a seat can send
 - `js/bank.js`: Back to the Table: loans, gambles, debts, the borrowing limit, crime and jail
-- `js/bar.js`: the Hustle cards, Peek and Mulligan
+- `js/bar.js`: the Hustle cards (Peek, Mulligan, Ace up the Sleeve, Loaded Dice) and bounties
 - `js/bot.js`: computer players; `test/sim.js` runs bot-only nights
 - `js/poker.js`: deck, hand evaluator, no-limit betting, side pots, showdown; the Hold'em deal
 - `js/stud.js`: the Seven Card Stud deal, bring-in and who acts first (betting comes from poker.js)

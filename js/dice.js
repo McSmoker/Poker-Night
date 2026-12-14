@@ -93,7 +93,11 @@ export function legalMoves(g, i) {
 		const max = Math.min(s.stack, r.line - r.covered);
 		return { fade: max > 0 ? { min: 1, max } : null, pass: true };
 	}
-	if (r.phase === 'roll' && i === r.shooter) return { roll: true };
+	if (r.phase === 'roll' && i === r.shooter) {
+		// Before the come-out, a shooter carrying Loaded Dice (bar.js) may roll those instead.
+		const loaded = r.point === null && !r.rolls.length && !!(s.cards && s.cards.loaded);
+		return loaded ? { roll: true, loaded: true } : { roll: true };
+	}
 	if (r.phase === 'mull' && i === r.shooter) return { mulligan: true, keep: true };
 	return null;
 }
@@ -230,6 +234,35 @@ function settle(g, win, text, sevenOut = false) {
 	r.phase = 'done';
 	r.result = { win, total: r.rolls[r.rolls.length - 1], sevenOut };
 	if (sevenOut) passDice(g);
+}
+
+// Loaded Dice (bar.js decides whether a fader spots them). Not caught: a sure 7 or 11 on the
+// come-out. Caught: every fader gets their bet back and double it on top, the shooter pays the
+// extra from their stack (as far as it goes) and loses the dice.
+export function loadedRoll(g, caught) {
+	const r = g.r;
+	const sh = g.seats[r.shooter];
+	if (!caught) {
+		const pair = [[1, 6], [2, 5], [3, 4], [5, 6]][g.rand(4)];
+		const t = pair[0] + pair[1];
+		r.dice = pair;
+		r.rolls.push(t);
+		return settle(g, true, `${sh.name} rolls ${t}, a natural.`);
+	}
+	say(g, `A fader grabs the dice: they're loaded! ${sh.name} is caught cheating.`);
+	const extra = Math.min(sh.stack, r.line);
+	sh.stack -= extra;
+	let left = extra;
+	const fades = Object.entries(r.fades);
+	fades.forEach(([j, x], k) => {
+		const add = k === fades.length - 1 ? left : Math.floor((extra * x) / r.line);
+		left -= add;
+		g.seats[j].stack += 2 * x + add;
+	});
+	say(g, `${sh.name} pays the faders ${r.line + extra}.`);
+	r.phase = 'done';
+	r.result = { win: false, caught: true };
+	passDice(g);
 }
 
 // Seat i dropped out or sat down: nobody waits for them.

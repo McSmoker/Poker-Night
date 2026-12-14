@@ -53,6 +53,7 @@ function figure(v, i, x, y, anim, opts = {}) {
 	}
 	f.append(el('i', 'shadow'), avatar(p, anim, 'floor' + i));
 	if (opts.label !== false) f.append(el('span', 'tag', i === v.you ? 'You' : p.name.replace(/^Bot /, '')));
+	if (p.bounty) f.append(el('span', 'bounty', `🎯 ${fmt(p.bounty)}`));
 	return at(f, x - sz / 2, y - (sz * 57) / 68, opts.z ?? y);
 }
 
