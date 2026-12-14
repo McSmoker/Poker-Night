@@ -23,7 +23,7 @@ const foldOut = (r, id) => {
 test('the floor has one table per game, and players start on the floor', () => {
 	const r = room(2);
 	eq(r.tables.map((t) => t.id), ['poker', 'stud', 'dice']);
-	eq(R.newRoom().tables.map((t) => t.id), ['stud', 'dice'], "Hold'em is off the floor");
+	eq(R.newRoom().tables.map((t) => t.id), ['stud', 'draw', 'bj', 'dice'], "Hold'em is off the floor");
 	eq(R.tableOf(r, 0), null);
 	eq(r.seats.filter(Boolean).map((s) => s.stack), [1000, 1000]);
 	const v = R.viewFor(r, 0);
@@ -81,7 +81,7 @@ test('the poker button moves every hand', () => {
 	ok(g.button !== b1, 'button moved');
 });
 
-test('stakes go up a step every 10 hands, and an empty table starts over', () => {
+test("the whole casino's stakes go up a step every 10 hands with a person in them", () => {
 	const r = room(2, 'poker');
 	const t = T(r, 'poker');
 	for (let k = 0; k < R.STEP_HANDS; k++) {
@@ -97,17 +97,40 @@ test('stakes go up a step every 10 hands, and an empty table starts over', () =>
 	eq(R.viewFor(r, 0).table.stakes, 'blinds 20/40');
 	foldOut(r, 'poker');
 	R.tidy(r);
+	eq(T(r, 'stud').level, 1, 'every table goes up');
+	eq(T(r, 'stud').g.mult, R.STAKES[1]);
 	R.leave(r, 0);
 	R.leave(r, 1);
-	eq(t.level, 0, 'empty');
-	eq(t.g.mult, 1);
+	eq(t.level, 1, 'an empty table keeps the casino stakes');
+});
+
+test('hands with only bots in them do not count toward the stakes', () => {
+	const r = R.newRoom({ tables: ALL });
+	R.addPlayer(r, 'bot:1', 'Bot Fox');
+	R.addPlayer(r, 'bot:2', 'Bot Panda');
+	R.addPlayer(r, 'id3', 'Anne');
+	R.sit(r, 0, 'poker');
+	R.sit(r, 1, 'poker');
+	for (let k = 0; k < 3; k++) {
+		R.deal(r, 'poker');
+		foldOut(r, 'poker');
+		R.tidy(r);
+	}
+	eq(r.atLevel, 0, 'bots only');
+	R.sit(r, 2, 'poker');
+	R.deal(r, 'poker');
+	foldOut(r, 'poker');
+	R.tidy(r);
+	eq(r.atLevel, 1, 'a person was dealt in');
+	eq(R.viewFor(r, 2).table.nextStep, R.STEP_HANDS - 1);
 });
 
 test("stakes come back down when fewer than two players can pay them", () => {
 	const r = room(3, 'dice');
 	const t = T(r, 'dice');
+	r.level = 3;
+	r.mult = t.g.mult = R.STAKES[3]; // minimum 100
 	t.level = 3;
-	t.g.mult = R.STAKES[3]; // minimum 100
 	r.seats[1].stack = 50;
 	r.seats[2].stack = 50;
 	R.tidy(r);
@@ -217,10 +240,12 @@ test('watching from the rail shows the table without anyone\'s face-down cards',
 test('the broke menu is at the Bank window, not at a table', () => {
 	const r = room(2, 'poker');
 	r.seats[0].stack = 0;
-	throws(() => R.request(r, 0, { t: 'bank', amount: 100 }));
+	throws(() => R.request(r, 0, { t: 'ask', amount: 100 }));
 	R.leave(r, 0);
-	R.request(r, 0, { t: 'bank', amount: 100 });
-	eq(r.seats[0].stack, 100);
+	R.request(r, 0, { t: 'ask', amount: 100 });
+	eq(r.bank.requests[0].amount, 100);
+	eq(R.request(r, 0, { t: 'bank', amount: 100 }), false, 'the bank does not lend');
+	eq(r.seats[0].stack, 0);
 });
 
 test('jail keeps you off the tables but you can watch', () => {
@@ -397,7 +422,7 @@ test('Peek at Stud: you see one of their face-down cards; they know someone look
 	throws(() => R.request(r, 0, { t: 'peek', table: 'stud', seat: 2 }), 'once');
 });
 
-test('Mulligan at Stud: on your turn on 3rd street, swap a face-down card', () => {
+test('Mulligan at Stud: on your turn, swap a face-down card', () => {
 	const r = room(3, 'stud');
 	R.deal(r, 'stud');
 	const g = T(r, 'stud').g;
@@ -406,6 +431,24 @@ test('Mulligan at Stud: on your turn on 3rd street, swap a face-down card', () =
 	const before = r.seats[i].hole[0];
 	R.request(r, i, { t: 'mulligan', table: 'stud', card: 0 });
 	ok(r.seats[i].hole[0] !== before);
+	eq(r.seats[i].cards.mull, 0);
+});
+
+test('Mulligan at Stud works on a later street too, on any face-down card', () => {
+	const r = room(2, 'stud');
+	R.deal(r, 'stud');
+	const g = T(r, 'stud').g;
+	while (g.hand.street === 0) {
+		const i = g.hand.toAct;
+		const L = R.viewFor(r, i).legal;
+		R.request(r, i, { t: 'game', table: 'stud', move: L.check ? 'check' : 'call' });
+	}
+	const i = g.hand.toAct;
+	r.seats[i].cards = { mull: 1 };
+	eq(R.viewFor(r, i).hustle.mull, [0, 1]);
+	const before = r.seats[i].hole[1];
+	R.request(r, i, { t: 'mulligan', table: 'stud', card: 1 });
+	ok(r.seats[i].hole[1] !== before);
 	eq(r.seats[i].cards.mull, 0);
 });
 
@@ -481,6 +524,58 @@ test('a bank loan counts against you in the standings', () => {
 	r.seats[1].stack = 2000;
 	B.bankLoan(r, 0, 1000);
 	eq(R.net(r, 0), -1500, 'down the 1,000 you started with and the 500 interest');
+});
+
+test('a caught cheat pays twice the card price, and heat rises with every cheat', () => {
+	const r = room(3, 'stud');
+	for (const s of r.seats) if (s) s.cards = { sleeve: 1 };
+	const g = T(r, 'stud').g;
+	// Deal until whoever acts first has a face-down card to swap (the shuffle is random).
+	do {
+		if (P.handLive(g)) foldOut(r, 'stud');
+		R.deal(r, 'stud');
+	} while (!(R.viewFor(r, g.hand.toAct).hustle || {}).sleeve);
+	const i = g.hand.toAct;
+	r.seats[i].banked = 1000;
+	const k = R.viewFor(r, i).hustle.sleeve[0];
+	r.rand = () => 0;
+	R.request(r, i, { t: 'sleeve', table: 'stud', card: k }, 0);
+	eq(B.banked(r.seats[i]), 600, 'a 400 fine from the bank');
+	eq(R.viewFor(r, i).heat, 1);
+	ok(R.viewFor(r, 0).news.some((n) => n.kind === 'cheat' && n.fine === 400));
+});
+
+test('the gun: a Don buys it with dirty money, and one shot ends the night', () => {
+	const r = room(4);
+	R.sit(r, 1, 'stud');
+	R.sit(r, 2, 'stud');
+	R.deal(r, 'stud');
+	const s = r.seats[0];
+	s.stack = s.dirty = 1500;
+	s.banked = 700;
+	throws(() => R.request(r, 0, { t: 'gun' }, 0), 'only a Don');
+	s.xp = 90;
+	R.request(r, 0, { t: 'gun' }, 0);
+	eq([s.gun, s.stack, s.dirty], [true, 500, 500]);
+	r.seats[3].stack = 600;
+	r.seats[3].banked = 100;
+	throws(() => R.request(r, 3, { t: 'shoot', on: 0 }, 0), 'no gun');
+	const before = r.seats[1].stack + r.seats[2].stack + R.inPlay(r, 1) + R.inPlay(r, 2);
+	R.request(r, 0, { t: 'shoot', on: 3 }, 0);
+	ok(r.ended, 'the night is over');
+	eq(r.seats[1].stack + r.seats[2].stack, before, 'every bet went back');
+	eq(R.tableOf(r, 1), null);
+	eq([r.seats[3].stack, B.banked(r.seats[3]), r.seats[3].dead], [0, 700, true], "the dead's cash is banked for them");
+	ok(B.jailed(r.seats[0], 1e8), 'the shooter is in jail for good');
+	eq(B.nextRelease(r, 0), 0, 'nobody waits for that sentence');
+	const v = R.viewFor(r, 1);
+	eq([v.shot.byName, v.shot.onName], ['P0', 'P3']);
+	eq(v.standings.find((p) => p.seat === 0).net, 700 - 1000, 'the shooter ranks by the bank; dirty chips count for nothing');
+	eq(v.standings.find((p) => p.seat === 3).net, -300, 'the dead still count their bank');
+	throws(() => R.sit(r, 3, 'dice'), 'the dead stay dead');
+	R.resumeNight(r);
+	eq(R.viewFor(r, 1).shot, null);
+	throws(() => R.sit(r, 3, 'dice'));
 });
 
 await report();
