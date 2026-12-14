@@ -8,26 +8,29 @@
 //
 // - Every table has a dealer (an intern) who deals by itself: the first hand soon after two
 //   players sit, then each next one after a short pause. The poker button still moves every hand.
-// - Stakes rise one step every STEP_HANDS hands at a table, and drop back a step when fewer than
-//   two of the players there could pay them. An empty table starts over.
+// - Stakes are the whole casino's: they rise one step every STEP_HANDS hands dealt anywhere on the
+//   floor with a person in them (hands with only bots don't count). A table plays a step lower
+//   while fewer than two of the players there could pay them.
 // - Leaving in the middle of a hand stands you up when the hand is over.
 // - Watching from the rail: you see the table as a player would, without any face-down cards.
 // - Challenge: a coin flip between two players, on the spot. The challenger sets the stake.
 // - Last call: every table plays one more hand, then the night is over.
 //
-// There are no rebuys: a player at 0 borrows or gambles at the Bank window on the floor (bank.js).
+// There are no rebuys: a player at 0 asks the room for a loan at the Bank window (bank.js).
 // Anyone with empty pockets can do crime there. A Don with a gun can end the night with one shot:
 // every hand stops and its chips go back, the night is over, and the floor sees the front page.
 import { pokerGame, recordPot } from './poker.js';
 import { studGame } from './stud.js';
 import { diceGame } from './dice.js';
+import { drawGame } from './draw.js';
+import { blackjackGame } from './blackjack.js';
 import * as B from './bank.js';
 import * as Bar from './bar.js';
 import { LOOKS, INTERNS } from './art-data.js';
 
 // Every game the room knows. Hold'em is off the floor (FLOOR) but its rules stay for tests and later.
-export const GAMES = [pokerGame, studGame, diceGame];
-export const FLOOR = ['stud', 'dice'];
+export const GAMES = [pokerGame, studGame, drawGame, blackjackGame, diceGame];
+export const FLOOR = ['stud', 'draw', 'bj', 'dice'];
 export const TABLE_SEATS = 8;
 export const FIRST_DEAL_MS = 1500; // the dealer starts the first hand this soon after two players sit
 export const DEAL_PAUSE_MS = 5000; // and pauses this long between hands, to see who won
@@ -53,6 +56,9 @@ export function newRoom(opts = {}) {
 		lastCall: null, // { at } once the host ends the night
 		ended: false,
 		shot: null, // { by, on, byName, onName } when a shot ended the night
+		level: 0, // the casino's stakes step, an index into STAKES
+		atLevel: 0, // hands with a person in them dealt at this step
+		mult: 1,
 	};
 	B.initBank(room, opts);
 	for (const name of opts.tables ?? FLOOR) openTable(room, name, { id: name });
@@ -71,13 +77,12 @@ export function openTable(room, game, opts = {}) {
 		id: opts.id ?? G.name,
 		game: G.name,
 		title: G.title,
-		max: opts.max ?? TABLE_SEATS,
+		max: opts.max ?? G.max ?? TABLE_SEATS,
 		G,
 		g: G.create(room),
 		since: {}, // seat -> when they sat down (room.clock)
 		dealt: 0, // hands dealt here since someone sat down at an empty table
-		level: 0, // stakes step, an index into STAKES
-		atLevel: 0, // hands dealt at this step
+		level: 0, // the stakes step this table plays (the casino's, or lower if it can't pay them)
 		leaving: [], // seats that stand up when this hand is over
 		watchers: [],
 		last: null, // during last call: 'one' (may deal one more), 'playing', 'done'
@@ -102,6 +107,13 @@ export function inPlay(room, i) {
 export function putIn(room, i) {
 	const t = tableOf(room, i);
 	return t && t.G.putIn ? t.G.putIn(t.g, i) : 0;
+}
+
+// The part of that someone else matched (a dice bet is cut to what was covered already).
+export function calledIn(room, i) {
+	const t = tableOf(room, i);
+	if (!t) return 0;
+	return t.G.called ? t.G.called(t.g, i) : putIn(room, i);
 }
 
 // Seat i is in a hand that isn't over: its chips can't move outside the game.
@@ -224,7 +236,7 @@ function standUp(room, t, i) {
 	t.leaving = t.leaving.filter((j) => j !== i);
 	if (t.G.removed) t.G.removed(t.g, i);
 	if (s) say(room, `${s.name} leaves ${t.title}.`);
-	if (!seated(t).length) setLevel(t, 0); // an empty table starts over
+	if (!seated(t).length) setLevel(t, room.level); // an empty table plays the casino's stakes
 	t.dealt = seated(t).length ? t.dealt : 0;
 }
 
@@ -256,7 +268,7 @@ const jailer = (room, t, now) => (i, card) => {
 	if (!t.leaving.includes(i)) t.leaving.push(i);
 	const amount = 2 * Bar.priceOf(room, card);
 	B.fine(room, i, amount, 'law');
-	say(room, `${s.name} is caught cheating at ${t.title}: a ${amount} fine and ${Math.round(ms / 6000) / 10} minutes in jail.`);
+	say(room, `${s.name} is caught cheating at ${t.title}: a ${amount} fine and ${B.duration(ms)} in jail.`);
 	B.noteNews(room, { kind: 'cheat', seat: i, card, table: t.title, ms, fine: amount });
 };
 
@@ -343,15 +355,19 @@ export function deal(room, id) {
 	if (room.ended) throw new Error('The night is over.');
 	if (room.lastCall && t.last !== 'one') throw new Error("Last call: this table's last hand is played.");
 	settle(room);
-	// Every STEP_HANDS hands the stakes go up a step, if the table can still pay them.
-	if (t.atLevel >= STEP_HANDS && t.level < STAKES.length - 1 && payers(t, t.level + 1) >= 2) {
-		setLevel(t, t.level + 1);
-		say(room, `The stakes at ${t.title} go up: ${t.G.stakes(t.g)}.`);
+	// Every STEP_HANDS hands with a person in them, the stakes go up a step all over the floor.
+	if (room.atLevel >= STEP_HANDS && room.level < STAKES.length - 1) {
+		room.level++;
+		room.atLevel = 0;
+		room.mult = STAKES[room.level];
+		say(room, `The stakes go up all over the floor: ×${room.mult}.`);
+		for (const x of room.tables) if (!live(x)) fitStakes(room, x, x !== t);
 	}
+	fitStakes(room, t, false);
 	B.markRound(room, seated(t));
 	t.G.deal(t.g);
 	t.dealt++;
-	t.atLevel++;
+	if (seated(t).some((i) => !String(room.seats[i].id).startsWith('bot:'))) room.atLevel++;
 	if (room.lastCall) t.last = 'playing';
 }
 
@@ -363,7 +379,6 @@ export function dealIn(room, t) {
 
 function setLevel(t, level) {
 	t.level = level;
-	t.atLevel = 0;
 	t.g.mult = STAKES[level];
 }
 
@@ -373,14 +388,15 @@ function payers(t, level) {
 	return seated(t).filter((i) => t.g.seats[i].connected && t.g.seats[i].stack >= need).length;
 }
 
-// Too steep for who's left: step back down until at least two players can pay.
-function fitStakes(room, t) {
-	if (live(t) || !seated(t).length) return;
-	let level = t.level;
-	while (level > 0 && payers(t, level) < 2) level--;
+// The casino's stakes, or a step lower until at least two of the players at t can pay them.
+function fitStakes(room, t, tell = true) {
+	if (live(t)) return;
+	let level = room.level;
+	if (seated(t).length) while (level > 0 && payers(t, level) < 2) level--;
 	if (level === t.level) return;
+	const up = level > t.level;
 	setLevel(t, level);
-	say(room, `The stakes at ${t.title} come back down: ${t.G.stakes(t.g)}.`);
+	if (tell && seated(t).length) say(room, `The stakes at ${t.title} ${up ? 'go up' : 'come back down'}: ${t.G.stakes(t.g)}.`);
 }
 
 // ---------- the end of the night ----------
@@ -492,8 +508,6 @@ export function request(room, seat, msg, now = Date.now()) {
 	else if (t === 'unwatch') stopWatching(room, seat);
 	else if (t === 'challenge') challenge(room, seat, Number(msg.to), msg.stake);
 	else if (t === 'answer') answer(room, seat, Number(msg.id), !!msg.yes, now);
-	else if (t === 'bank') (onFloor(room, seat), B.bankLoan(room, seat, msg.amount, now));
-	else if (t === 'gamble') (onFloor(room, seat), B.bankGamble(room, seat, msg.amount, msg.tier, now));
 	else if (t === 'ask') (onFloor(room, seat), B.askTable(room, seat, msg.amount, now));
 	else if (t === 'unask') B.clearRequest(room, seat);
 	else if (t === 'decline') B.declineAsk(room, seat, Number(msg.to));
@@ -562,7 +576,7 @@ function tableSummary(room, t) {
 		toAct,
 		level: t.level,
 		levels: STAKES.length,
-		nextStep: t.level < STAKES.length - 1 ? Math.max(1, STEP_HANDS - t.atLevel) : 0,
+		nextStep: room.level < STAKES.length - 1 ? Math.max(1, STEP_HANDS - room.atLevel) : 0,
 		dealIn: dealIn(room, t),
 		last: t.last,
 	};

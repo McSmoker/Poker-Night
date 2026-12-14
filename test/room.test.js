@@ -23,7 +23,7 @@ const foldOut = (r, id) => {
 test('the floor has one table per game, and players start on the floor', () => {
 	const r = room(2);
 	eq(r.tables.map((t) => t.id), ['poker', 'stud', 'dice']);
-	eq(R.newRoom().tables.map((t) => t.id), ['stud', 'dice'], "Hold'em is off the floor");
+	eq(R.newRoom().tables.map((t) => t.id), ['stud', 'draw', 'bj', 'dice'], "Hold'em is off the floor");
 	eq(R.tableOf(r, 0), null);
 	eq(r.seats.filter(Boolean).map((s) => s.stack), [1000, 1000]);
 	const v = R.viewFor(r, 0);
@@ -81,7 +81,7 @@ test('the poker button moves every hand', () => {
 	ok(g.button !== b1, 'button moved');
 });
 
-test('stakes go up a step every 10 hands, and an empty table starts over', () => {
+test("the whole casino's stakes go up a step every 10 hands with a person in them", () => {
 	const r = room(2, 'poker');
 	const t = T(r, 'poker');
 	for (let k = 0; k < R.STEP_HANDS; k++) {
@@ -97,17 +97,40 @@ test('stakes go up a step every 10 hands, and an empty table starts over', () =>
 	eq(R.viewFor(r, 0).table.stakes, 'blinds 20/40');
 	foldOut(r, 'poker');
 	R.tidy(r);
+	eq(T(r, 'stud').level, 1, 'every table goes up');
+	eq(T(r, 'stud').g.mult, R.STAKES[1]);
 	R.leave(r, 0);
 	R.leave(r, 1);
-	eq(t.level, 0, 'empty');
-	eq(t.g.mult, 1);
+	eq(t.level, 1, 'an empty table keeps the casino stakes');
+});
+
+test('hands with only bots in them do not count toward the stakes', () => {
+	const r = R.newRoom({ tables: ALL });
+	R.addPlayer(r, 'bot:1', 'Bot Fox');
+	R.addPlayer(r, 'bot:2', 'Bot Panda');
+	R.addPlayer(r, 'id3', 'Anne');
+	R.sit(r, 0, 'poker');
+	R.sit(r, 1, 'poker');
+	for (let k = 0; k < 3; k++) {
+		R.deal(r, 'poker');
+		foldOut(r, 'poker');
+		R.tidy(r);
+	}
+	eq(r.atLevel, 0, 'bots only');
+	R.sit(r, 2, 'poker');
+	R.deal(r, 'poker');
+	foldOut(r, 'poker');
+	R.tidy(r);
+	eq(r.atLevel, 1, 'a person was dealt in');
+	eq(R.viewFor(r, 2).table.nextStep, R.STEP_HANDS - 1);
 });
 
 test("stakes come back down when fewer than two players can pay them", () => {
 	const r = room(3, 'dice');
 	const t = T(r, 'dice');
+	r.level = 3;
+	r.mult = t.g.mult = R.STAKES[3]; // minimum 100
 	t.level = 3;
-	t.g.mult = R.STAKES[3]; // minimum 100
 	r.seats[1].stack = 50;
 	r.seats[2].stack = 50;
 	R.tidy(r);
@@ -217,10 +240,12 @@ test('watching from the rail shows the table without anyone\'s face-down cards',
 test('the broke menu is at the Bank window, not at a table', () => {
 	const r = room(2, 'poker');
 	r.seats[0].stack = 0;
-	throws(() => R.request(r, 0, { t: 'bank', amount: 100 }));
+	throws(() => R.request(r, 0, { t: 'ask', amount: 100 }));
 	R.leave(r, 0);
-	R.request(r, 0, { t: 'bank', amount: 100 });
-	eq(r.seats[0].stack, 100);
+	R.request(r, 0, { t: 'ask', amount: 100 });
+	eq(r.bank.requests[0].amount, 100);
+	eq(R.request(r, 0, { t: 'bank', amount: 100 }), false, 'the bank does not lend');
+	eq(r.seats[0].stack, 0);
 });
 
 test('jail keeps you off the tables but you can watch', () => {
@@ -397,7 +422,7 @@ test('Peek at Stud: you see one of their face-down cards; they know someone look
 	throws(() => R.request(r, 0, { t: 'peek', table: 'stud', seat: 2 }), 'once');
 });
 
-test('Mulligan at Stud: on your turn on 3rd street, swap a face-down card', () => {
+test('Mulligan at Stud: on your turn, swap a face-down card', () => {
 	const r = room(3, 'stud');
 	R.deal(r, 'stud');
 	const g = T(r, 'stud').g;
@@ -406,6 +431,24 @@ test('Mulligan at Stud: on your turn on 3rd street, swap a face-down card', () =
 	const before = r.seats[i].hole[0];
 	R.request(r, i, { t: 'mulligan', table: 'stud', card: 0 });
 	ok(r.seats[i].hole[0] !== before);
+	eq(r.seats[i].cards.mull, 0);
+});
+
+test('Mulligan at Stud works on a later street too, on any face-down card', () => {
+	const r = room(2, 'stud');
+	R.deal(r, 'stud');
+	const g = T(r, 'stud').g;
+	while (g.hand.street === 0) {
+		const i = g.hand.toAct;
+		const L = R.viewFor(r, i).legal;
+		R.request(r, i, { t: 'game', table: 'stud', move: L.check ? 'check' : 'call' });
+	}
+	const i = g.hand.toAct;
+	r.seats[i].cards = { mull: 1 };
+	eq(R.viewFor(r, i).hustle.mull, [0, 1]);
+	const before = r.seats[i].hole[1];
+	R.request(r, i, { t: 'mulligan', table: 'stud', card: 1 });
+	ok(r.seats[i].hole[1] !== before);
 	eq(r.seats[i].cards.mull, 0);
 });
 

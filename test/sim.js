@@ -1,7 +1,7 @@
 // Bots-only simulator for tuning the economy.
 // Run: gjs -m test/sim.js [rounds] [players] [limit] [seed] [crooks] [crime numbers as JSON]
-// Every table on the floor runs at once on a pretend clock. Between hands the bots wander, borrow
-// and lend; now and then two of them flip a coin. Bots do no crime, so the first `crooks` players
+// Every table on the floor runs at once on a pretend clock. Between hands the bots wander, do crime
+// (bots never lend to bots); now and then two of them flip a coin. Bots only crime on bots when broke, so the first `crooks` players
 // (default 2) play a crook: they bank their clean cash, do the best crime they can, and bet the
 // dirty money at the tables to wash it. Prints how much money is in the game (stacks, the bank and
 // the pots), how much is dirty, owed, broke or in jail, and what crime made and cost.
@@ -173,7 +173,7 @@ const pad = (x, n) => String(x).padStart(n);
 print(`${ROUNDS} rounds, ${PLAYERS} players (${CROOKS} crooks), start ${PLAYERS * room.startStack} chips\n`);
 print(' round  S/D    floor   money   dirty  banked  borrowed    owed  broke  jail');
 for (const r of rows) print(`${pad(r[0], 6)}  ${r[1].padEnd(6)} ${pad(r[2], 4)} ${pad(r[3], 7)} ${pad(r[4], 7)} ${pad(r[5], 7)} ${pad(r[6], 9)} ${pad(r[7], 7)} ${pad(r[8], 6)} ${pad(r[9], 5)}`);
-print(`\nHands dealt: Stud ${count.hands.stud || 0} · Street Dice ${count.hands.dice || 0} · coin flips ${count.duels}`);
+print(`\nHands dealt: Stud ${count.hands.stud || 0} · Draw ${count.hands.draw || 0} · Blackjack ${count.hands.bj || 0} · Street Dice ${count.hands.dice || 0} · coin flips ${count.duels}`);
 print(`Sit-downs ${count.moves} · refused requests ${count.errors}`);
 print(`Bank loans ${count.bank} · bank gambles ${count.gamble} · friend loans and gambles ${count.friend}`);
 print(`Gambles won ${count.gambleWon}, missed ${count.gambleLost} (bank and friends)`);

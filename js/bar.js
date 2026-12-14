@@ -1,12 +1,13 @@
 // The bar: Hustle cards, bought with cash on the floor and played at a table, and bounties.
 // No DOM, no network.
 //
-// - Peek: during a Stud hand you're still in, see one face-down card of another player
+// The card cards work at every card table: Seven Card Stud, Five Card Draw and Blackjack.
+// - Peek: during a hand you're still in, see one face-down card of another player
 //   who's still in, picked at random. They're told someone peeked, not who. Once a hand.
-// - Mulligan: at Stud, on your turn on 3rd street, swap one of your two face-down cards
-//   for a new one. At Street Dice, a shooter who rolls craps on the come-out may roll again
+// - Mulligan: at a card table, on your turn, once a hand, swap one of your face-down
+//   cards for a new one. At Street Dice, a shooter who rolls craps on the come-out may roll again
 //   (dice.js asks; see `mulligan` there). Everyone at the table sees "Mulligan!".
-// - Ace up the Sleeve: at Stud, once a hand, on your turn, swap a face-down card for an ace
+// - Ace up the Sleeve: at a card table, once a hand, on your turn, swap a face-down card for an ace
 //   that's still in the deck. If the dealer notices, you're folded (your chips stay in the
 //   pot), stood up and sent to jail, and the whole floor hears the sirens.
 // - Loaded Dice: as the shooter, before the come-out, your roll is a sure 7 or 11. If a fader
@@ -61,7 +62,7 @@ export const cardsOf = (s) => {
 export const carried = (s) => Object.values(cardsOf(s)).reduce((a, n) => a + n, 0);
 
 // The stakes step prices are multiplied by: the highest one on the floor right now.
-export const scale = (room) => Math.max(1, ...room.tables.map((t) => t.g.mult || 1));
+export const scale = (room) => Math.max(1, room.mult || 1, ...room.tables.map((t) => t.g.mult || 1));
 export const priceOf = (room, kind) => CARDS[kind].price * scale(room);
 export const bountyMin = (room) => BOUNTY_MIN * scale(room);
 export const menu = (room) => Object.fromEntries(Object.entries(CARDS).map(([k, c]) => [k, { title: c.title, price: priceOf(room, k) }]));
@@ -77,16 +78,18 @@ export function buy(room, i, kind, cash) {
 	s.cards[kind]++;
 }
 
-const stud = (t) => t.game === 'stud';
+// The card tables: Stud, Five Card Draw and Blackjack all deal from a deck with face-down cards.
+const CARD_GAMES = ['stud', 'draw', 'bj', 'poker'];
+const cardTable = (t) => CARD_GAMES.includes(t.game);
 const still = (s) => !!s && s.inHand && !s.folded;
 const ACE = 12;
 // Aces still in the undealt part of the deck, by position.
 const acesLeft = (h) => h.deck.map((c, p) => (p >= h.ptr && rankOf(c) === ACE ? p : -1)).filter((p) => p >= 0);
 
-// What seat i could play at table t right now (Stud; dice cards are moves in dice.js).
+// What seat i could play at table t right now (card tables; dice cards are moves in dice.js).
 export function hustleFor(t, i) {
 	const s = t && t.g.seats[i];
-	if (!s || !stud(t)) return null;
+	if (!s || !cardTable(t)) return null;
 	const h = t.g.hand;
 	const cards = cardsOf(s);
 	if (!h || h.phase === 'done' || !still(s)) return null;
@@ -95,7 +98,10 @@ export function hustleFor(t, i) {
 		const who = t.g.seats.map((o, j) => (j !== i && still(o) && o.up.some((u) => !u) ? j : -1)).filter((j) => j >= 0);
 		if (who.length) out.peek = who;
 	}
-	if (cards.mull && h.street === 0 && h.toAct === i && !(h.mulls && h.mulls.includes(i))) out.mull = [0, 1];
+	if (cards.mull && h.toAct === i && !(h.mulls && h.mulls.includes(i))) {
+		const down = s.up.map((u, k) => (u ? -1 : k)).filter((k) => k >= 0);
+		if (down.length) out.mull = down;
+	}
 	if (cards.sleeve && h.toAct === i && !(h.sleeves && h.sleeves.includes(i)) && acesLeft(h).length) {
 		const down = s.up.map((u, k) => (u || rankOf(s.hole[k]) === ACE ? -1 : k)).filter((k) => k >= 0);
 		if (down.length) out.sleeve = down;

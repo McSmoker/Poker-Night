@@ -5,16 +5,18 @@
 import { $, el, fmt, onFit } from './ui.js';
 import { avatar, intern, cat } from './sprites.js';
 
-// Where each table stands (its centre) and how big it's drawn. Hold'em is off the floor; its spot
-// stays for a room that opens it.
-const SPOTS = {
-	stud: { x: 330, y: 360, s: 1 },
-	dice: { x: 740, y: 470, s: 1, dice: true },
-	poker: { x: 560, y: 600, s: 0.7 },
-};
 const W = 1000;
 const H = 760;
 const ART = { table: [294, 136], dice: [319, 127] };
+// The tables stand side by side in one row, all drawn the same width, their signs in a row above.
+const ROW_Y = 400; // the tables' centres
+const SIGN_Y = 290; // the bottom edge of every sign
+const SEAT_SZ = 54;
+function spotFor(k, n) {
+	const gap = W / n;
+	const w = Math.min(180, gap - SEAT_SZ - 22);
+	return { x: gap * (k + 0.5), y: ROW_Y, w, gap };
+}
 
 const mmss = (ms) => {
 	if (ms > 864e5) return 'never';
@@ -59,14 +61,14 @@ function figure(v, i, x, y, anim, opts = {}) {
 }
 
 function tableEl(t, spot, v) {
-	const { x, y, s } = spot;
-	const [aw, ah] = spot.dice || t.game === 'dice' ? ART.dice : ART.table;
-	const w = aw * s;
+	const { x, y, w } = spot;
+	const [aw, ah] = t.game === 'dice' ? ART.dice : ART.table;
+	const s = w / aw;
 	const h = ah * s;
 	const sitting = t.seated.includes(v.you);
 	const full = t.seated.length >= t.max;
 	const title = t.title;
-	const line2 = `${t.stakes} · ${t.seated.length}/${t.max}${t.pot ? ' · pot ' + fmt(t.pot) : ''}`;
+	const line2 = `${t.stakes} · ${t.seated.length}/${t.max}`;
 	const out = [];
 
 	const box = el('div', 'tbl' + (t.hot ? ' hot' : '') + (t.allIn ? ' all-in' : ''));
@@ -76,7 +78,7 @@ function tableEl(t, spot, v) {
 		box.tabIndex = 0;
 		box.setAttribute('role', 'button');
 	}
-	box.setAttribute('aria-label', `${sitting ? 'Back to' : full ? 'Full:' : 'Sit down at'} ${t.title}, ${line2}`);
+	box.setAttribute('aria-label', `${sitting ? 'Back to' : full ? 'Full:' : 'Sit down at'} ${t.title}, ${line2}${t.pot ? ', pot ' + fmt(t.pot) : ''}`);
 	box.style.width = w + 'px';
 	box.style.height = h + 'px';
 	box.append(img(t.game === 'dice' ? 'img/dice-table.png' : 'img/table-top.png', w, h));
@@ -90,14 +92,22 @@ function tableEl(t, spot, v) {
 	out.push(at(box, x - w / 2, y - h / 2, y));
 
 	const sign = el('div', 'sign' + (t.allIn ? ' flash' : '') + (t.level ? ' raised' : ''));
+	sign.style.width = spot.gap - 22 + 'px';
 	sign.append(el('b', '', title + (t.allIn ? ' · ALL IN' : '')), el('small', '', line2));
-	if (t.level) sign.append(el('small', 'step', `Stakes step ${t.level + 1} of ${t.levels}`));
-	out.push(at(sign, x, y - h / 2 - 112, 400));
+	// Always three lines, so every sign in the row is the same size: the pot and the stakes step.
+	const third = el('small', 'third');
+	if (t.pot) third.append(el('span', 'pot', `pot ${fmt(t.pot)}`));
+	if (t.pot && t.level) third.append(' · ');
+	if (t.level) third.append(el('span', 'step', `stakes step ${t.level + 1}/${t.levels}`));
+	if (!t.pot && !t.level) third.append(t.seated.length >= t.max ? 'full' : t.live ? 'playing' : 'open');
+	sign.append(third);
+	out.push(at(sign, x, SIGN_Y, 400));
 
 	// Seats around the rail; the ones behind the table are drawn first, so the table hides their legs.
-	const rx = w / 2 + 18 * s;
-	const ry = h / 2 + 22 * s;
-	const sz = Math.round(68 * Math.max(0.8, s));
+	// Every table gets the same oval, whatever its art, so the row lines up.
+	const rx = w / 2 + 10;
+	const ry = 58;
+	const sz = SEAT_SZ;
 	for (let k = 0; k < t.max; k++) {
 		const a = Math.PI / 2 + (k * 2 * Math.PI) / t.max;
 		const sx = x + Math.cos(a) * rx;
@@ -177,12 +187,10 @@ export function renderFloor(v, handlers) {
 	if (v.wanted >= 0 && v.players[v.wanted]) kids.push(at(poster(v, v.wanted), 668, 16, 125));
 	kids.push(at(img('img/props/palm.png', 72, 72), 890, 64, 130));
 	kids.push(at(cat('sit', 'floor-cat'), 880, 132, 140));
-	kids.push(at(img('img/props/monstera.png', 64, 64), 16, 140, 150));
+	kids.push(at(img('img/props/monstera.png', 64, 64), 920, 600, 650));
 
-	// Tables
-	const spots = new Map();
-	for (const t of v.tables) spots.set(t.id, SPOTS[t.id] || SPOTS[t.game]);
-	for (const t of v.tables) kids.push(...tableEl(t, spots.get(t.id), v));
+	// Tables, side by side
+	v.tables.forEach((t, k) => kids.push(...tableEl(t, spotFor(k, v.tables.length), v)));
 
 	// The jail: back wall, the prisoners napping, then the bars over them.
 	const jailed = v.players.map((p, i) => (p && p.jailMs ? i : -1)).filter((i) => i >= 0);
@@ -202,7 +210,7 @@ export function renderFloor(v, handlers) {
 		times.append(line);
 	}
 	jail.append(times);
-	kids.push(at(jail, 30, 500, 500));
+	kids.push(at(jail, 30, 530, 500));
 
 	// The walkway: everyone who isn't at a table, watching or in jail. Broke players wave for a loan.
 	const standing = v.players.map((p, i) => (p && !p.at && !p.watching && !p.jailMs && !p.dead ? i : -1)).filter((i) => i >= 0);
@@ -242,9 +250,13 @@ function fit(box, stage) {
 	const z = box.currentCSSZoom || 1;
 	// What's left of the window below the floor's top, less the page's padding under the floor.
 	const room = (innerHeight - (box.getBoundingClientRect().top + scrollY) - 8) / z - FLOOR_PAD;
-	const k = Math.min(cw / W, Math.max(room, 260) / H);
+	// The side panel reaches over the right edge of the floor: keep the stage out from under it.
+	const side = document.getElementById('side');
+	const over = side && !side.hidden && side.offsetParent ? Math.max(0, (box.getBoundingClientRect().right - side.getBoundingClientRect().left) / z) : 0;
+	const free = Math.max(cw / 2, cw - over);
+	const k = Math.min(free / W, Math.max(room, 260) / H);
 	stage.style.transform = `scale(${k})`;
-	stage.style.left = Math.max(0, (cw - W * k) / 2) + 'px';
+	stage.style.left = Math.max(0, (free - W * k) / 2) + 'px';
 	box.style.height = H * k + 'px';
 }
 

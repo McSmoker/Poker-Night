@@ -5,6 +5,7 @@
 import { $, el, fmt } from './ui.js';
 import { avatar } from './sprites.js';
 import { play } from './sound.js';
+import { duration } from './bank.js';
 
 const SNEAK_MS = 1900;
 const SHOW_MS = 4600;
@@ -12,6 +13,7 @@ const MUG_MS = 2600;
 const seen = new Set();
 let ready = false;
 let timers = [];
+let showing = false; // a show is playing: the dialog stays open until it's over
 
 // What you set out to do, and the loot's prop, per crime.
 const PLAY = {
@@ -42,11 +44,10 @@ function outcome(c) {
 		const what = c.kind === 'pick' ? `You lifted ${fmt(c.amount)} from ${c.victim}. They'll notice, but not who.` : c.kind === 'rob' ? `${c.victim} hands over ${fmt(c.amount)}.` : `You got away with ${fmt(c.amount)}${c.card ? ' and a bar card' : ''}.`;
 		return `${what} It's dirty: bet it at a table to wash it.`;
 	}
-	const min = Math.round(c.ms / 6000) / 10;
 	const who = c.kind === 'pick' ? `${c.victim} caught your hand in their pocket. ` : c.kind === 'rob' ? `${c.victim} fought back. ` : '';
 	const to = c.victim ? ` to ${c.victim}` : c.kind === 'robpot' ? ' to the players' : '';
 	const debt = c.debt ? ` (${fmt(c.debt)} of it is now a debt)` : '';
-	return `${who}A ${fmt(c.fine)} fine${to}${debt} and ${min} minute${min === 1 ? '' : 's'} in jail.`;
+	return `${who}A ${fmt(c.fine)} fine${to}${debt} and ${duration(c.ms)} in jail.`;
 }
 
 function heist(v, c) {
@@ -65,6 +66,7 @@ function heist(v, c) {
 	const out = el('p', 'heist-out');
 	d.className = 'heist sneaking';
 	d.replaceChildren(title, street, out);
+	showing = true;
 	if (!d.open) d.showModal();
 	play('sneak');
 
@@ -106,17 +108,22 @@ function mugshot(d, me, level) {
 	chart.append(plate);
 	board.append(chart);
 	d.className = 'heist mugshot';
-	d.replaceChildren(el('p', 'heist-title', `You're a ${level} now.`), board, el('p', 'heist-out', level === 'Don' ? 'The barman will sell you something under the counter.' : 'New crimes are open at the Bank window.'));
+	d.replaceChildren(el('p', 'heist-title', `You're a ${level} now.`), board, el('p', 'heist-out', (level === 'Don' ? 'The barman will sell you something under the counter.' : 'New crimes are open at the Bank window.') + ' Your old crimes get easier too: look for the green +% at the Bank window.'));
 	play('flash');
 }
 
 function close() {
+	showing = false;
 	const d = $('heist');
 	if (d && d.open) d.close();
 }
 
+// The show can't be skipped: no click and no Escape closes it before it's over.
 const d = $('heist');
-if (d) d.addEventListener('click', close); // a click skips the show
+if (d) {
+	d.addEventListener('cancel', (e) => e.preventDefault());
+	d.addEventListener('close', () => showing && d.showModal()); // the browser closed it anyway
+}
 
 // A pot you won had dirty chips of yours in it: "Washed 240" pops up over the table.
 export function washPop(amount) {
