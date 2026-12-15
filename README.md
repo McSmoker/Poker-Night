@@ -21,9 +21,15 @@ and the aim of the night is to take all your friends' money. Play money, no acco
   When everyone still in has stood, one last betting round, then closest to 21 takes the pot. A tie splits
   it; if everyone ties, all bets go back. A dealt 21 can only stand. Who goes first moves round every hand.
 
-Stakes rise through the night for the whole casino: every 10 hands with a person in them, dealt at any
-table, the stakes go up a step everywhere (×2, ×3, ×5, ×10), shown on each table's sign. Hands with only
-bots in them don't count. A table where fewer than two players could pay them plays a step lower.
+Stakes rise through the night for the whole casino, on the clock: every 30 minutes after the first hand
+with a person in it, the stakes go up a step everywhere (×2, ×3, ×5, ×10 at two hours, then they stay),
+shown on each table's sign. Hands with only bots in them don't start the clock. Last call deals one
+high-roller hand at ×20. A table where fewer than two players could pay them plays a step lower.
+
+The **community chest**: fines to the court (crimes without a victim, caught cheats) go into it instead of
+leaving the game, and so does everything a shot takes. Every 30 minutes on the stakes clock, and once at
+the end of the night, it pays out as clean cash to everyone alive, by rank from the bottom: last place gets
+the biggest share, first place the smallest. Its total shows on the standings board.
 
 - **The floor**: the room is a casino floor seen from above, with one table per game. Each table's sign shows
   its stakes, who sits there and the pot. Click a table to sit down; your chips walk with you, and you sit at
@@ -47,8 +53,8 @@ bots in them don't count. A table where fewer than two players could pay them pl
   service only introduces the browsers to each other; the game traffic goes between them.
 - Everyone has one chip stack for the whole night. Cash shows as 💵, borrowed cash as 💸, dirty money from
   crime as grimy green-grey chips, and money in the bank as 🏦. The standings board shows each player's
-  result: banked money and chips, minus dirty chips (they count for nothing), the start stack and what they
-  owe, plus what others owe them.
+  score: banked money plus clean chips (dirty and borrowed chips count for nothing, debts don't count either
+  way). Everyone starts at 1,000, and nobody goes below 0.
 - **The vault** at the Bank window: deposit clean cash and take it out again, any time you're on the floor
   and not in a hand. Banked money can't be bet, robbed or shot, and it counts in the standings. Fines come
   out of it first.
@@ -74,8 +80,9 @@ bots in them don't count. A table where fewer than two players could pay them pl
   calls comes back as dirty as it went): the "Washed" pop and a cash-register ring. Crimes that work
   earn XP on one bar, your **rap sheet** in the side panel; a crime that fails earns nothing. Each level opens
   more, and a level-up ends with a mugshot flash. Caught, you pay a **fine** and go to jail: the fine comes
-  out of the bank first, then dirty chips in hand, and the rest becomes a debt (to the victim, or to the
-  court, which takes it out of the game). Takes and fines grow with the highest stakes step on the floor.
+  out of the bank first, then dirty chips in hand (to the victim, or to the court: into the community
+  chest). What you can't pay isn't a debt: it's more time in jail, a second for every 10 chips, up to a
+  minute more. Takes and fines stay the same whatever the stakes.
 
   | Level | XP | Crime | Odds | Take | Caught: fine | Jail | XP |
   |---|---|---|---|---|---|---|---|
@@ -90,10 +97,12 @@ bots in them don't count. A table where fewer than two players could pay them pl
   A pickpocket's victim notices their wallet got lighter, not who took it. Pickpockets and robbers reach
   players at a table too, even in a hand: the chips behind them, never the pot or their last chip. Rob the pot: you wait by a table
   with a hand going, and at the showdown the pot vanishes before anyone collects (everyone who had chips in
-  it loses them). **The gun**: the bar sells a Don a gun under the counter for 1,000 in dirty money. One shot
-  ends the night at once: every hand stops and its bets go back, the dead player's cash in hand is banked
-  for them, the shooter goes to jail for good, and the final standings, which count everyone's bank like
-  always, show as the front page of the morning paper. The player with the most XP gets a **wanted poster**
+  it loses them). **The gun**: the bar sells a Don a gun under the counter for 2,000 in dirty money (the price
+  doesn't grow with the stakes). One shot ends the night at once: every hand stops and its bets go back, the
+  dead player's cash in hand is gone (only their bank counts), the shooter's bank is seized and they go to
+  jail for good. Both go into the community chest, which pays out to everyone else, and the final standings
+  show as the front page of the morning paper. The gun is a desperate move: it drags down a leader with
+  cash on the table, and never wins you the night. The player with the most XP gets a **wanted poster**
   on the floor wall, with the bounty on their head.
 - **The host's block** (at the bottom of the side panel): add a bot at a table you pick or let it wander,
   remove bots, set the debt cut, copy the invite link and **Last call**: every table plays one more hand, then

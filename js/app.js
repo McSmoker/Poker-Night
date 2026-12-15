@@ -197,6 +197,7 @@ function hostDo(fn) {
 // Sends every seat its own view, then draws ours.
 function publish() {
 	const room = app.room;
+	R.tick(room);
 	R.tidy(room);
 	// Bots that were asked to go leave once they're out of their hand.
 	room.seats.forEach((s, i) => isBot(s) && !s.connected && R.removeSeat(room, i));
@@ -273,6 +274,13 @@ function manageTimers() {
 		app.jailWake = out;
 		clearTimeout(app.jailHandle);
 		if (out) app.jailHandle = setTimeout(() => { app.jailWake = 0; publish(); }, out - Date.now() + 50);
+	}
+	// The stakes clock: the stakes step up and the community chest pays out, even when nobody acts.
+	const tick = R.nextTick(room);
+	if (tick !== app.tickWake) {
+		app.tickWake = tick;
+		clearTimeout(app.tickHandle);
+		if (tick) app.tickHandle = setTimeout(() => { app.tickWake = 0; publish(); }, Math.max(0, tick - Date.now()) + 50);
 	}
 	// Last call ends on its own if a table never deals its last hand.
 	clearTimeout(app.lastCallHandle);
@@ -428,7 +436,8 @@ $('leave-table').addEventListener('click', () => {
 
 // ---------- rendering ----------
 
-const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmt(Math.abs(n));
+// Up or down on the start stack, for the colour of a score.
+const upDown = (v, p) => (p.score > v.startStack ? 'up' : p.score < v.startStack ? 'down' : '');
 const nameOf = (v, i) => (v.players[i] ? v.players[i].name : 'Someone');
 
 function render(v) {
@@ -664,7 +673,7 @@ function renderStandings(v) {
 		if (p.loaned) line.append(' ', el('span', 'loaned', `💸 ${fmt(p.loaned)}`));
 		if (p.dirty) line.append(' ', dirtyTag(p.dirty, 'dirty-tag'));
 		const right = el('span', 'right');
-		right.append(el('span', 'net ' + (p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''), signed(p.net)));
+		right.append(el('span', 'net ' + upDown(v, p), fmt(p.score)));
 		if (anyFlip) {
 			const slot = el('span', 'flip-slot');
 			if (flippable(p)) {
@@ -821,7 +830,7 @@ function renderDealer(v, box) {
 	const players = t.seated.length;
 	let text = 'Dealer';
 	if (v.lastCall && t.last !== 'one' && !t.live) text = 'Last call: this table is done.';
-	else if (t.live) text = t.nextStep && t.nextStep <= 3 ? `Stakes go up in ${t.nextStep} hand${t.nextStep > 1 ? 's' : ''}` : 'Dealer';
+	else if (t.live) text = t.nextStepMs && t.nextStepMs <= 5 * 60000 ? `Stakes go up in ${Math.max(1, Math.ceil(t.nextStepMs / 60000))} min` : 'Dealer';
 	else if (app.nextDeal) text = `Next ${v.game === 'dice' ? 'round' : 'hand'} in ${Math.max(1, Math.ceil((app.nextDeal.at - Date.now()) / 1000))} s`;
 	else if (players < 2) text = 'Waiting for a second player';
 	else text = 'Waiting for players with chips';
@@ -860,13 +869,13 @@ function renderFinal(v) {
 	list.replaceChildren();
 	for (const p of v.standings) {
 		const li = el('li', p.seat === v.you ? 'me' : '');
-		li.append(el('span', 'who', p.name), el('span', 'net ' + (p.net > 0 ? 'up' : p.net < 0 ? 'down' : ''), signed(p.net)));
+		li.append(el('span', 'who', p.name), el('span', 'net ' + upDown(v, p), fmt(p.score)));
 		list.append(li);
 	}
 	const top = v.standings[0];
 	const recs = records(v);
-	if (v.shot) recs.unshift(`${v.shot.byName} shot ${v.shot.onName}. Banked money still counted, for both of them.`);
-	if (top && top.net > 0) recs.unshift(`${top.name} took the most money: ${signed(top.net)}`);
+	if (v.shot) recs.unshift(`${v.shot.byName} shot ${v.shot.onName}. ${v.shot.onName}'s ${fmt(v.shot.lost)} on hand is gone, and ${v.shot.byName}'s bank (${fmt(v.shot.seized)}) was seized. It all went into the community chest.`);
+	if (top && top.score > 0) recs.unshift(`${top.name} ends the night on top with ${fmt(top.score)}`);
 	$('final-records').replaceChildren(...recs.map((t) => el('li', '', t)));
 	const actions = $('final-actions');
 	actions.replaceChildren();
