@@ -249,7 +249,7 @@ function crimeCard(v, send) {
 	const gunBox = el('div', 'crime-opt gun' + (me.level >= b.gun.level ? '' : ' locked'));
 	const gh = el('div', 'crime-head');
 	gh.append(el('b', '', 'Shoot someone'), el('span', 'odds', 'always'));
-	gunBox.append(gh, el('p', 'hint', `The bar sells a Don a gun under the counter: ${fmt(b.gun.price)} in dirty money. They die, you go to jail for good, and the night ends.`));
+	gunBox.append(gh, el('p', 'hint', `The bar sells a Don a gun under the counter: ${fmt(b.gun.price)} in dirty money. They die and their cash on hand is gone. Your bank is seized into the community chest, you go to jail for good, and the night ends.`));
 	if (me.gun) {
 		const marks = v.players.map((p, j) => (p && j !== v.you && !p.dead ? [j, p.name] : null)).filter(Boolean);
 		gunBox.append(targetPick('tgt-gun', marks, 'Shoot who', (j) => {

@@ -81,30 +81,40 @@ test('the poker button moves every hand', () => {
 	ok(g.button !== b1, 'button moved');
 });
 
-test("the whole casino's stakes go up a step every 10 hands with a person in them", () => {
+test("the whole casino's stakes go up a step every half hour on the clock", () => {
 	const r = room(2, 'poker');
 	const t = T(r, 'poker');
-	for (let k = 0; k < R.STEP_HANDS; k++) {
-		R.deal(r, 'poker');
+	const hand = (now) => {
+		R.deal(r, 'poker', now);
 		foldOut(r, 'poker');
-		R.tidy(r);
-	}
+		R.tidy(r, now);
+	};
+	hand(0);
+	eq(r.clockAt, 0, 'the first hand with a person starts the clock');
+	hand(R.STEP_MS - 1);
 	eq(t.level, 0);
-	eq(R.viewFor(r, 0).table.nextStep, 1, "the next hand raises them");
-	R.deal(r, 'poker');
+	eq(R.viewFor(r, 0, R.STEP_MS - 60000).table.nextStepMs, 60000, 'a minute to go');
+	R.deal(r, 'poker', R.STEP_MS);
 	eq(t.level, 1);
 	eq(t.g.mult, R.STAKES[1]);
-	eq(R.viewFor(r, 0).table.stakes, 'blinds 20/40');
+	eq(R.viewFor(r, 0, R.STEP_MS).table.stakes, 'blinds 20/40');
 	foldOut(r, 'poker');
-	R.tidy(r);
+	R.tidy(r, R.STEP_MS);
 	eq(T(r, 'stud').level, 1, 'every table goes up');
 	eq(T(r, 'stud').g.mult, R.STAKES[1]);
+	R.tick(r, 10 * R.STEP_MS);
+	eq([r.level, r.mult], [R.CLOCK_TOP, 10], 'the clock stops at ×10');
+	eq(R.viewFor(r, 0, 10 * R.STEP_MS).table.nextStepMs, 0);
 	R.leave(r, 0);
 	R.leave(r, 1);
-	eq(t.level, 1, 'an empty table keeps the casino stakes');
+	eq(t.level, R.CLOCK_TOP, 'an empty table keeps the casino stakes');
+	R.endNight(r, 10 * R.STEP_MS);
+	eq(r.mult, 20, 'last call: high rollers');
+	R.resumeNight(r);
+	eq(r.mult, 10, 'back to the clock');
 });
 
-test('hands with only bots in them do not count toward the stakes', () => {
+test('hands with only bots in them do not start the stakes clock', () => {
 	const r = R.newRoom({ tables: ALL });
 	R.addPlayer(r, 'bot:1', 'Bot Fox');
 	R.addPlayer(r, 'bot:2', 'Bot Panda');
@@ -112,17 +122,31 @@ test('hands with only bots in them do not count toward the stakes', () => {
 	R.sit(r, 0, 'poker');
 	R.sit(r, 1, 'poker');
 	for (let k = 0; k < 3; k++) {
-		R.deal(r, 'poker');
+		R.deal(r, 'poker', k * R.STEP_MS);
 		foldOut(r, 'poker');
-		R.tidy(r);
+		R.tidy(r, k * R.STEP_MS);
 	}
-	eq(r.atLevel, 0, 'bots only');
+	eq([r.clockAt, r.level], [null, 0], 'bots only');
 	R.sit(r, 2, 'poker');
-	R.deal(r, 'poker');
+	R.deal(r, 'poker', 5 * R.STEP_MS);
 	foldOut(r, 'poker');
-	R.tidy(r);
-	eq(r.atLevel, 1, 'a person was dealt in');
-	eq(R.viewFor(r, 2).table.nextStep, R.STEP_HANDS - 1);
+	R.tidy(r, 5 * R.STEP_MS);
+	eq([r.clockAt, r.level], [5 * R.STEP_MS, 0], 'a person was dealt in');
+	eq(R.viewFor(r, 2, 5 * R.STEP_MS).table.nextStepMs, R.STEP_MS);
+});
+
+test('the community chest pays the most to last place, and nothing to the dead', () => {
+	const r = room(4);
+	[100, 900, 400, 2000].forEach((n, i) => (r.seats[i].stack = n));
+	r.seats[1].dead = true;
+	r.bank.chest = 600;
+	const paid = R.payChest(r, 0);
+	eq(paid, [[0, 300], [2, 200], [3, 100]], 'last 3 parts, then 2, then 1');
+	eq([r.seats[0].stack, r.seats[1].stack, r.bank.chest], [400, 900, 0]);
+	r.clockAt = 0;
+	r.bank.chest = 60;
+	R.tick(r, R.STEP_MS);
+	eq(r.bank.chest, 0, 'it pays out on the stakes clock too');
 });
 
 test("stakes come back down when fewer than two players can pay them", () => {
@@ -171,7 +195,7 @@ test('tables run on their own, each with its own hands', () => {
 	ok(P.handLive(T(r, 'poker').g));
 	R.request(r, 2, { t: 'game', table: 'dice', move: 'stake', amount: 100 });
 	throws(() => R.request(r, 2, { t: 'game', table: 'poker', move: 'fold' }), 'not your table');
-	eq(R.net(r, 2), 0, 'chips in play still count');
+	eq(R.score(r, 2), 1000, 'chips in play still count');
 	const v = R.viewFor(r, 0);
 	eq(v.tables.find((t) => t.id === 'dice').pot, 100);
 	ok(v.tables.find((t) => t.id === 'poker').pot === 30);
@@ -488,7 +512,8 @@ test('last call: the hand going on is the last one, idle tables get one more', (
 	throws(() => R.deal(r, 'poker'), 'poker played its last hand');
 	ok(!r.ended, 'dice still owes a round');
 	R.deal(r, 'dice');
-	R.request(r, 2, { t: 'game', table: 'dice', move: 'stake', amount: 20 }, 0);
+	eq(T(r, 'dice').g.mult, 20, 'the last hand is for high rollers');
+	R.request(r, 2, { t: 'game', table: 'dice', move: 'stake', amount: 400 }, 0);
 	R.request(r, 3, { t: 'game', table: 'dice', move: 'pass' }, 0);
 	R.tidy(r, 0);
 	ok(r.ended, 'every table done');
@@ -518,12 +543,17 @@ test('hot tables: a big pot glows and an all-in shows', () => {
 	ok(s.hot);
 });
 
-test('a bank loan counts against you in the standings', () => {
-	const r = room(2);
+test('the score is bank plus clean cash: everyone starts at the start stack', () => {
+	const r = room(3);
+	eq(R.standings(r).map((p) => p.score), [1000, 1000, 1000]);
 	r.seats[0].stack = 0;
 	r.seats[1].stack = 2000;
 	B.bankLoan(r, 0, 1000);
-	eq(R.net(r, 0), -1500, 'down the 1,000 you started with and the 500 interest');
+	eq(R.score(r, 0), 0, 'borrowed chips count for nothing, and a debt never goes below 0');
+	r.seats[2].stack = 300;
+	r.seats[2].dirty = 200;
+	r.seats[2].banked = 400;
+	eq(R.score(r, 2), 500, 'bank and clean cash; dirty chips count for nothing');
 });
 
 test('a caught cheat pays twice the card price, and heat rises with every cheat', () => {
@@ -551,10 +581,12 @@ test('the gun: a Don buys it with dirty money, and one shot ends the night', () 
 	R.sit(r, 2, 'stud');
 	R.deal(r, 'stud');
 	const s = r.seats[0];
-	s.stack = s.dirty = 1500;
+	s.stack = s.dirty = 2500;
 	s.banked = 700;
 	throws(() => R.request(r, 0, { t: 'gun' }, 0), 'only a Don');
 	s.xp = 90;
+	r.mult = 10;
+	eq(B.gunPrice(r), 2000, 'the price does not grow with the stakes');
 	R.request(r, 0, { t: 'gun' }, 0);
 	eq([s.gun, s.stack, s.dirty], [true, 500, 500]);
 	r.seats[3].stack = 600;
@@ -563,15 +595,19 @@ test('the gun: a Don buys it with dirty money, and one shot ends the night', () 
 	const before = r.seats[1].stack + r.seats[2].stack + R.inPlay(r, 1) + R.inPlay(r, 2);
 	R.request(r, 0, { t: 'shoot', on: 3 }, 0);
 	ok(r.ended, 'the night is over');
-	eq(r.seats[1].stack + r.seats[2].stack, before, 'every bet went back');
+	ok(!P.handLive(T(r, 'stud').g), 'every hand stopped');
 	eq(R.tableOf(r, 1), null);
-	eq([r.seats[3].stack, B.banked(r.seats[3]), r.seats[3].dead], [0, 700, true], "the dead's cash is banked for them");
+	eq([r.seats[3].stack, B.banked(r.seats[3]), r.seats[3].dead], [0, 100, true], "the dead's cash on hand is gone");
+	eq(B.banked(s), 0, "the shooter's bank is seized");
+	eq([r.shot.lost, r.shot.seized], [600, 700]);
+	eq(r.bank.chest, 0, 'the chest paid it all out');
+	eq(r.seats[1].stack + r.seats[2].stack, before + 1300, 'to the living, not the shooter or the dead');
 	ok(B.jailed(r.seats[0], 1e8), 'the shooter is in jail for good');
 	eq(B.nextRelease(r, 0), 0, 'nobody waits for that sentence');
 	const v = R.viewFor(r, 1);
 	eq([v.shot.byName, v.shot.onName], ['P0', 'P3']);
-	eq(v.standings.find((p) => p.seat === 0).net, 700 - 1000, 'the shooter ranks by the bank; dirty chips count for nothing');
-	eq(v.standings.find((p) => p.seat === 3).net, -300, 'the dead still count their bank');
+	eq(v.standings.find((p) => p.seat === 0).score, 0, 'the shooter has nothing left that counts');
+	eq(v.standings.find((p) => p.seat === 3).score, 100, 'the dead still count their bank');
 	throws(() => R.sit(r, 3, 'dice'), 'the dead stay dead');
 	R.resumeNight(r);
 	eq(R.viewFor(r, 1).shot, null);

@@ -30,7 +30,7 @@ const seats = () => room.seats.map((s, i) => (s ? i : -1)).filter((i) => i >= 0)
 const crimes = {}; // kind -> { ok, caught, take, fine }
 const crimeOf = (kind) => crimes[kind] || (crimes[kind] = { ok: 0, caught: 0, take: 0, fine: 0, paid: 0 });
 let peak = 0;
-const count = { bank: 0, gamble: 0, friend: 0, crimeWin: 0, jail: 0, home: 0, defaults: 0, gambleWon: 0, gambleLost: 0, duels: 0, moves: 0, hands: {}, errors: 0 };
+const count = { bank: 0, gamble: 0, friend: 0, crimeWin: 0, jail: 0, home: 0, defaults: 0, gambleWon: 0, gambleLost: 0, duels: 0, chest: 0, moves: 0, hands: {}, errors: 0 };
 // Counts what happened from the room log, then empties it.
 function readLog() {
 	for (const line of room.log) {
@@ -42,6 +42,7 @@ function readLog() {
 		else if (/wins the gamble/.test(line)) count.gambleWon++;
 		else if (/misses the gamble/.test(line)) count.gambleLost++;
 		else if (/sits down at/.test(line)) count.moves++;
+		else if (/community chest pays out/.test(line)) count.chest++;
 	}
 	room.log.length = 0;
 }
@@ -58,7 +59,7 @@ function noteCrime(i) {
 	} else {
 		x.caught++;
 		x.fine += c.fine;
-		x.paid += c.fine - (c.debt || 0);
+		x.paid += c.fine - (c.short || 0);
 	}
 }
 
@@ -94,6 +95,7 @@ function ask(i, msg) {
 }
 
 let now = 0;
+room.clockAt = now; // bot-only hands never start the stakes clock: start it as if a person sat down
 const rows = [];
 for (let h = 1; h <= ROUNDS; h++) {
 	// Between hands: walking, sitting, money, answering challenges.
@@ -127,7 +129,7 @@ for (let h = 1; h <= ROUNDS; h++) {
 	// Every table that can deal, deals (its dealer does).
 	for (const t of room.tables) {
 		if (t.G.live(t.g) || !t.G.canDeal(t.g)) continue;
-		R.deal(room, t.id);
+		R.deal(room, t.id, now);
 		count.hands[t.game] = (count.hands[t.game] || 0) + 1;
 	}
 	// Play every table to the end of its hand.
@@ -150,7 +152,7 @@ for (let h = 1; h <= ROUNDS; h++) {
 		c.counted = true;
 		const x = crimeOf('robpot');
 		if (c.ok) (x.ok++, (x.take += c.amount));
-		else (x.caught++, (x.fine += c.fine), (x.paid += c.fine - (c.debt || 0)));
+		else (x.caught++, (x.fine += c.fine), (x.paid += c.fine - (c.short || 0)));
 	}
 	readLog();
 	now += HAND_MS;
@@ -181,8 +183,8 @@ print(`Jail trips ${count.jail} · loans gone bad: ${count.defaults} · bots gon
 print('Crime          worked  caught      take     fines   paid now');
 for (const [k, x] of Object.entries(crimes)) print(`  ${k.padEnd(12)} ${pad(x.ok, 6)} ${pad(x.caught, 7)} ${pad(x.take, 9)} ${pad(x.fine, 9)} ${pad(x.paid, 10)}`);
 const made = ['shoplift', 'barburg', 'bankburg'].reduce((t, k) => t + (crimes[k] ? crimes[k].take : 0), 0);
-const law = seats().reduce((t, i) => t + room.seats[i].debts.filter((d) => d.to === 'law').reduce((a, d) => a + d.amount, 0), 0);
 const start = PLAYERS * room.startStack;
-print(`SUMMARY money end ${(rows[rows.length - 1][3] / start).toFixed(2)}× peak ${(peak / start).toFixed(2)}× · crime made ${made} · owed to the court ${law}`);
+print(`Stakes ×${room.mult} at the end · community chest paid out ${count.chest} times, ${room.bank.chest} in it now`);
+print(`SUMMARY money end ${(rows[rows.length - 1][3] / start).toFixed(2)}× peak ${(peak / start).toFixed(2)}× · crime made ${made} · lowest score ${Math.min(...R.standings(room).map((p) => p.score))}`);
 print('\nFinal standings:');
-for (const p of R.standings(room)) print(`  ${p.name.padEnd(8)} ${pad(p.stack, 7)} chips, banked ${pad(p.banked, 6)}, dirty ${pad(p.dirty, 5)}, owes ${pad(p.owes, 6)}, net ${pad(p.net, 7)}, XP ${pad(room.seats[p.seat].xp || 0, 3)}`);
+for (const p of R.standings(room)) print(`  ${p.name.padEnd(8)} ${pad(p.stack, 7)} chips, banked ${pad(p.banked, 6)}, dirty ${pad(p.dirty, 5)}, owes ${pad(p.owes, 6)}, score ${pad(p.score, 7)}, XP ${pad(room.seats[p.seat].xp || 0, 3)}`);
