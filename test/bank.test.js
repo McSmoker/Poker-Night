@@ -98,7 +98,7 @@ test("what cash can't cover becomes a debt", () => {
 	eq(r.seats[0].loan, null);
 	eq(r.seats[0].stack, 0);
 	eq(r.seats[0].debts, [{ to: 'bank', amount: 1300 }]);
-	eq(R.net(r, 0), -1000 - 1300);
+	eq(R.score(r, 0), 0, 'a debt never takes your score below 0');
 });
 
 test('paying early: from cash only, and the rest of the loaned chips become yours', () => {
@@ -190,7 +190,7 @@ test('asking the table: offers, accepting, and the lender keeps at least 1', () 
 	eq(r.bank.offers, [], 'the other offers are gone');
 	eq(r.bank.requests, {});
 	ok(b);
-	eq(R.net(r, 1), 120, 'the lender counts what they are owed');
+	eq(R.score(r, 1), 200, 'what you are owed does not count: only bank and clean cash');
 });
 
 test('a friend gets repaid, or garnishes the debt', () => {
@@ -239,12 +239,12 @@ test('crime needs empty pockets and pays dirty chips', () => {
 	const got = B.crime(r, 0, 'shoplift', null, 0);
 	eq([got.ok, got.amount, got.xp], [true, 50, 1]);
 	eq([r.seats[0].stack, B.dirty(r.seats[0]), B.cash(r.seats[0])], [50, 50, 0]);
-	eq(R.net(r, 0), -1000, 'dirty money counts for nothing');
+	eq(R.score(r, 0), 0, 'dirty money counts for nothing');
 	eq(B.crimeBlock(r, 0, 0), '', 'dirty chips in hand are fine');
 	eq(B.crimeBlock(r, 1, 0), 'Crime needs empty pockets: bank your cash first.');
 	throws(() => B.crime(r, 1, 'shoplift', null, 0));
 	B.deposit(r, 1, 'all');
-	eq([r.seats[1].stack, B.banked(r.seats[1]), R.net(r, 1)], [0, 1000, 0], 'banked money counts');
+	eq([r.seats[1].stack, B.banked(r.seats[1]), R.score(r, 1)], [0, 1000, 1000], 'banked money counts');
 	eq(B.crimeBlock(r, 1, 0), '');
 	ok(!B.broke(r, 1), 'with money in the bank you are not broke');
 	throws(() => B.bankLoan(r, 1, 100), 'take it out first');
@@ -273,24 +273,28 @@ test('the ladder: XP for crimes that work, levels open crimes', () => {
 	eq([burg.ok, burg.amount, burg.card], [true, 100, 'peek'], 'cash and a card');
 });
 
-test('caught: the fine comes from the bank, then dirty chips, then it is a debt', () => {
+test('caught: the fine comes from the bank, then dirty chips, then it is more jail and the chest gets it', () => {
 	const r = room([0], [999, 0]); // caught; jail 30 s
 	r.seats[0].banked = 60;
 	r.seats[0].stack = r.seats[0].dirty = 30;
 	const c = B.crime(r, 0, 'shoplift', null, 0);
-	eq([c.ok, c.fine, c.debt, c.ms], [false, 150, 60, 30000]);
+	eq([c.ok, c.fine, c.short, c.ms], [false, 150, 60, 36000], '60 short: 6 s more');
 	eq([B.banked(r.seats[0]), r.seats[0].stack, r.seats[0].dirty], [0, 0, 0]);
-	eq(r.seats[0].debts, [{ to: 'law', amount: 60 }]);
-	eq(B.bankView(r, 0).seats[0].debts, [{ to: 'the court', amount: 60 }]);
-	ok(B.jailed(r.seats[0], 29999));
+	eq(r.seats[0].debts || [], [], 'no debt to the court');
+	eq(r.bank.chest, 90, 'what was paid goes into the community chest');
+	ok(B.jailed(r.seats[0], 35999));
+	ok(!B.jailed(r.seats[0], 36000));
+	eq(B.shortMs(r, 100000), 60000, 'at most a minute more');
 	eq(B.crimeBlock(r, 0, 0), "You're in jail.");
 });
 
-test('takes and fines grow with the stakes', () => {
+test('takes and fines stay the same whatever the stakes', () => {
 	const r = room([0], [0, 0]);
-	R.table(r, 'dice').g.mult = 3;
-	eq(B.crime(r, 0, 'shoplift', null, 0).amount, 60);
-	eq(B.bankView(r, 0).crimeMenu.bankburg.fine, 2400);
+	R.table(r, 'dice').g.mult = 10;
+	r.mult = 10;
+	eq(B.crime(r, 0, 'shoplift', null, 0).amount, 20);
+	eq(B.bankView(r, 0).crimeMenu.bankburg.fine, 800);
+	eq(B.bankView(r, 0).crimeMenu.bankburg.take, [150, 300]);
 });
 
 test('pickpocket: 10% of their cash, or pay them twice that', () => {
@@ -384,7 +388,7 @@ test('dirty chips are bet first, and a won pot is all clean', () => {
 	eq([r.seats[0].stack, r.seats[0].dirty], [150, 50], 'the loss spent dirty chips');
 	eq([r.seats[1].stack, r.seats[1].dirty], [450, 0], 'the win washed the dirty bet');
 	ok(R.viewFor(r, 1).news.some((n) => n.kind === 'washed' && n.amount === 100));
-	eq(R.net(r, 1), -550, 'all of it counts now');
+	eq(R.score(r, 1), 450, 'all of it counts now');
 });
 
 test('an all-in nobody calls washes only the part that was matched', () => {
@@ -452,9 +456,9 @@ test('rob the pot: it vanishes at the showdown, or the robber pays it to the pla
 	R.request(r, 1, { t: 'game', table: 'dice', move: 'stake', amount: 100 });
 	R.request(r, 2, { t: 'game', table: 'dice', move: 'fade', amount: 100 });
 	R.request(r, 1, { t: 'game', table: 'dice', move: 'roll' }, 0);
-	// The hand paid as usual (P1 800, P2 1000), then the fine: 100 to P1, 50 to P2 and 50 owed.
+	// The hand paid as usual (P1 800, P2 1000), then the fine: 100 to P1, 50 to P2 and 50 short.
 	eq([r.seats[1].stack, r.seats[2].stack, B.banked(r.seats[3])], [900, 1050, 0]);
-	eq(r.seats[3].debts, [{ to: 'P2', amount: 50 }]);
+	eq(r.seats[3].debts || [], [], 'what he could not pay is jail time, not a debt');
 	ok(B.jailed(r.seats[3], 1));
 });
 

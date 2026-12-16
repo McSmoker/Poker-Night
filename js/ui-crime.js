@@ -46,7 +46,7 @@ function outcome(c) {
 	}
 	const who = c.kind === 'pick' ? `${c.victim} caught your hand in their pocket. ` : c.kind === 'rob' ? `${c.victim} fought back. ` : '';
 	const to = c.victim ? ` to ${c.victim}` : c.kind === 'robpot' ? ' to the players' : '';
-	const debt = c.debt ? ` (${fmt(c.debt)} of it is now a debt)` : '';
+	const debt = c.short ? ` (you couldn't pay ${fmt(c.short)} of it: that's extra time inside)` : '';
 	return `${who}A ${fmt(c.fine)} fine${to}${debt} and ${duration(c.ms)} in jail.`;
 }
 

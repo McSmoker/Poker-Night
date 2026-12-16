@@ -172,7 +172,8 @@ export function renderFloor(v, handlers) {
 	board.append(el('small', '', v.ended ? 'Final standings' : v.lastCall ? 'Standings · last call!' : 'Standings'));
 	const top = v.standings.slice(0, 3);
 	if (!top.length) board.append(el('b', '', 'Nobody yet'));
-	top.forEach((p, k) => board.append(el('b', '', `${k + 1} ${p.name.replace(/^Bot /, '')} ${p.net > 0 ? '+' : p.net < 0 ? '−' : ''}${fmt(Math.abs(p.net))}`)));
+	top.forEach((p, k) => board.append(el('b', '', `${k + 1} ${p.name.replace(/^Bot /, '')} ${fmt(p.score)}`)));
+	if (v.chest) board.append(el('small', 'chest', `Community chest: ${fmt(v.chest)}`));
 	board.append(el('small', '', `${v.players.filter(Boolean).length} in the room · ${v.tables.reduce((n, t) => n + t.seated.length, 0)} seated`));
 	kids.push(at(board, 166, 18, 120));
 
